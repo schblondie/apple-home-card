@@ -44,7 +44,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     }
     this._savePrefs();
     this._render();
-    this._toast(`Auto-Import: +${addedTiles} Geräte, +${addedTabs} Räume`);
+    this._toast(this._t('Auto-import: +{tiles} devices, +{tabs} rooms', { tiles: addedTiles, tabs: addedTabs }));
   },
 
   _getAreaName(tile) {
@@ -61,7 +61,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const tb = this._prefs.tabs.find(t => t.id === tile.tab);
       if (tb) return tb.name;
     }
-    return 'Sonstiges';
+    return 'Other';
   },
 
   _tileCategory(tile) {
@@ -154,10 +154,10 @@ Object.assign(AppleHomeGridCard.prototype, {
     const cams = states.filter(s => s.entity_id.startsWith('camera.'));
     const myNotifies = this._getNotificationAutomations(false).length + this._getProxyNotifyRules(false).length;
     return {
-      lights: lightsOn > 0 ? `${lightsOn} an` : 'Alle aus', lightsActive: lightsOn > 0,
-      climate: heating > 0 ? `${tempStr} · ${heating} heizt` : tempStr, climateActive: heating > 0,
-      security: secOpen > 0 ? `${secOpen} offen` : 'Gesichert', securityActive: secOpen > 0,
-      media: mediaOn > 0 ? `${mediaOn} aktiv` : 'Aus', mediaActive: mediaOn > 0,
+      lights: lightsOn > 0 ? `${lightsOn} an` : 'All off', lightsActive: lightsOn > 0,
+      climate: heating > 0 ? this._t('{temp} \u00B7 {count} heating', { temp: tempStr, count: heating }) : tempStr, climateActive: heating > 0,
+      security: secOpen > 0 ? this._t('{value} open', { value: secOpen }) : 'Secure', securityActive: secOpen > 0,
+      media: mediaOn > 0 ? this._t('{value} active', { value: mediaOn }) : 'Off', mediaActive: mediaOn > 0,
       cameras: `${cams.length}`, logbook: '24h',
       automations: `${autos.filter(a => a.state === 'on').length}/${autos.length}`,
       notifications: `${myNotifies}`
@@ -171,7 +171,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         if (this._hass?.states[eid]?.state === 'on') this._call(eid.split('.')[0], 'turn_off', { entity_id: eid });
       });
     }
-    this._toast('Alle Lichter ausgeschaltet');
+    this._toast('All lights turned off');
   },
 
   async _fetchLogbook(entityId = null) {
@@ -232,7 +232,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         this._generatedRoomGroups[groupId] = [...autoLights];
         tileMap[groupId] = {
           id: groupId,
-          name: 'Lichter',
+          name: 'Lights',
           entity: entities[0],
           entities,
           icon: 'mdi:lightbulb-group',
@@ -538,9 +538,9 @@ Object.assign(AppleHomeGridCard.prototype, {
     const all = this._getProxyNotifyRules(true).filter(r => r.id !== rule.id);
     all.push(rule);
     const json = JSON.stringify(all);
-    if (json.length > 255) { this._toast('Proxy-Speicher (255 Zeichen) voll', true); return false; }
+    if (json.length > 255) { this._toast('Proxy storage is full (255 characters)', true); return false; }
     await this._hass.callService('input_text', 'set_value', { entity_id: 'input_text.ahgc_notify_rules', value: json });
-    this._toast('Über Nutzer-Proxy gespeichert');
+    this._toast('Saved through user proxy');
     setTimeout(() => this._render(), 500);
     return true;
   },
@@ -549,7 +549,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (!this._hass?.states?.['input_text.ahgc_notify_rules']) return;
     const all = this._getProxyNotifyRules(true).filter(r => r.id !== id);
     await this._hass.callService('input_text', 'set_value', { entity_id: 'input_text.ahgc_notify_rules', value: JSON.stringify(all) });
-    this._toast('Regel entfernt');
+    this._toast('Rule removed');
     setTimeout(() => this._render(), 500);
   },
 
@@ -562,19 +562,19 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (!this._hass) return false;
     try {
       await this._hass.callApi('POST', `config/automation/config/${autoId}`, cfg);
-      this._toast('In Home Assistant gespeichert');
+      this._toast('Saved in Home Assistant');
       setTimeout(() => this._render(), 700);
       return true;
-    } catch (e) { this._toast(`Fehler (${e?.status_code || 'Admin-Rechte nötig'})`, true); return false; }
+    } catch (e) { this._toast(this._t('Error ({value})', { value: e?.status_code || this._t('Admin permissions required') }), true); return false; }
   },
 
   async _deleteAutomationConfig(autoId) {
     if (!this._hass || !autoId) return;
     try {
       await this._hass.callApi('DELETE', `config/automation/config/${autoId}`);
-      this._toast('Automation gelöscht');
+      this._toast('Automation deleted');
       setTimeout(() => this._render(), 700);
-    } catch (e) { this._toast(`Löschen fehlgeschlagen (${e?.status_code || 'Admin nötig'})`, true); }
+    } catch (e) { this._toast(this._t('Could not delete ({value})', { value: e?.status_code || this._t('Admin access required') }), true); }
   },
 
   async _openAutomationModal(existingEntityId = null) {
@@ -595,13 +595,13 @@ Object.assign(AppleHomeGridCard.prototype, {
     const personCond = conds.find(c => c.condition === 'state' && String(c.entity_id || '').startsWith('person.'));
 
     const svcOpts = [
-      ['light.turn_on', 'Licht an'], ['light.turn_off', 'Licht aus'],
-      ['switch.turn_on', 'Schalter an'], ['switch.turn_off', 'Schalter aus'],
-      ['climate.set_temperature', 'Temp setzen'], ['climate.set_hvac_mode', 'Heizung Modus'],
-      ['cover.open_cover', 'Garage/Rollladen auf'], ['cover.close_cover', 'Garage/Rollladen zu'],
-      ['lock.lock', 'Tür abschließen'], ['lock.unlock', 'Tür aufschließen'],
-      ['vacuum.start', 'Sauger starten'], ['media_player.turn_off', 'Media aus'],
-      ['scene.turn_on', 'Szene aktivieren'], ['notify.' + this._getUserMainDevice(), 'Mitteilung an mein Hauptgerät']
+      ['light.turn_on', 'Light on'], ['light.turn_off', 'Light off'],
+      ['switch.turn_on', 'Switch on'], ['switch.turn_off', 'Switch off'],
+      ['climate.set_temperature', 'Set temp'], ['climate.set_hvac_mode', 'Heating mode'],
+      ['cover.open_cover', 'Open garage/cover'], ['cover.close_cover', 'Close garage/cover'],
+      ['lock.lock', 'Lock door'], ['lock.unlock', 'Unlock door'],
+      ['vacuum.start', 'Start vacuum'], ['media_player.turn_off', 'Media off'],
+      ['scene.turn_on', 'Activate scene'], ['notify.' + this._getUserMainDevice(), 'Send notification to my primary device']
     ];
 
     const renderActionRow = (a, idx) => {
@@ -615,8 +615,8 @@ Object.assign(AppleHomeGridCard.prototype, {
             <button class="q-btn" data-rm-act="1">✕</button>
           </div>
           <div class="f-row">
-            <input class="f-in act-tgt" list="au-ent-dl" value="${this._esc(tgt)}" placeholder="Ziel-Entität" style="flex:1.4;">
-            <input class="f-in act-par" value="${this._esc(par)}" placeholder="Wert / Text" style="flex:1;">
+            <input class="f-in act-tgt" list="au-ent-dl" value="${this._esc(tgt)}" placeholder="Target entity" style="flex:1.4;">
+            <input class="f-in act-par" value="${this._esc(par)}" placeholder="Value / text" style="flex:1;">
           </div>
         </div>`;
     };
@@ -626,40 +626,40 @@ Object.assign(AppleHomeGridCard.prototype, {
     modal.innerHTML = `
       <div class="modal-sheet theme-${this._prefs.theme}" style="max-width:490px;">
         <div class="modal-hdr">
-          <div class="modal-title">${existingId ? 'Automation bearbeiten' : 'Neue Automation'}</div>
+          <div class="modal-title">${existingId ? 'Edit automation' : 'New automation'}</div>
           <div style="display:flex;gap:6px;">
             <button class="theme-pill" data-open-ha-ed="1">⚙️ HA Editor</button>
             <button class="modal-close" data-close="1">✕</button>
           </div>
         </div>
         <div class="form-grid">
-          <label class="f-lbl">Name<input class="f-in" id="au-alias" value="${this._esc(loaded?.alias || st?.attributes?.friendly_name || 'Neue Automation')}"></label>
-          <div class="sub-lbl" style="font-weight:700;">1. WENN (Auslöser)</div>
+          <label class="f-lbl">Name<input class="f-in" id="au-alias" value="${this._esc(loaded?.alias || st?.attributes?.friendly_name || 'New automation')}"></label>
+          <div class="sub-lbl" style="font-weight:700;">1. IF (trigger)</div>
           <select class="f-in" id="au-ttype">
-            <option value="state" ${trigType === 'state' ? 'selected' : ''}>Zustand / Attribut ändert sich</option>
-            <option value="numeric_state" ${trigType === 'numeric_state' ? 'selected' : ''}>Schwellenwert (über/unter)</option>
-            <option value="time" ${trigType === 'time' ? 'selected' : ''}>Bestimmte Uhrzeit</option>
-            <option value="sun" ${trigType === 'sun' ? 'selected' : ''}>Sonnenauf- / -untergang</option>
+            <option value="state" ${trigType === 'state' ? 'selected' : ''}>State / attribute changes</option>
+            <option value="numeric_state" ${trigType === 'numeric_state' ? 'selected' : ''}>Threshold (above/below)</option>
+            <option value="time" ${trigType === 'time' ? 'selected' : ''}>Specific time</option>
+            <option value="sun" ${trigType === 'sun' ? 'selected' : ''}>Sunrise / sunset</option>
           </select>
           <div id="au-trig-fields" class="form-grid"></div>
-          <div class="sub-lbl" style="font-weight:700;margin-top:4px;">2. UND NUR WENN (optional)</div>
+          <div class="sub-lbl" style="font-weight:700;margin-top:4px;">2. AND ONLY IF (optional)</div>
           <div class="f-row">
-            <label class="f-lbl" style="flex:1;">Ab<input type="time" class="f-in" id="au-c-after" value="${this._esc(String(timeCond?.after || '').slice(0, 5))}"></label>
-            <label class="f-lbl" style="flex:1;">Bis<input type="time" class="f-in" id="au-c-before" value="${this._esc(String(timeCond?.before || '').slice(0, 5))}"></label>
+            <label class="f-lbl" style="flex:1;">From<input type="time" class="f-in" id="au-c-after" value="${this._esc(String(timeCond?.after || '').slice(0, 5))}"></label>
+            <label class="f-lbl" style="flex:1;">Until<input type="time" class="f-in" id="au-c-before" value="${this._esc(String(timeCond?.before || '').slice(0, 5))}"></label>
           </div>
           <div class="f-row">
-            <select class="f-in" id="au-c-sun" style="flex:1;"><option value="">Sonne: Egal</option><option value="dark" ${sunCond?.after === 'sunset' ? 'selected' : ''}>Nach Sonnenuntergang</option><option value="day" ${sunCond?.after === 'sunrise' ? 'selected' : ''}>Tagsüber</option></select>
-            <select class="f-in" id="au-c-person" style="flex:1;"><option value="">Anwesenheit: Egal</option>${persons.map(p => `<option value="${p}|home" ${personCond?.entity_id === p && personCond?.state === 'home' ? 'selected' : ''}>${p.split('.')[1]} Zuhause</option><option value="${p}|not_home" ${personCond?.entity_id === p && personCond?.state === 'not_home' ? 'selected' : ''}>${p.split('.')[1]} Abwesend</option>`).join('')}</select>
+            <select class="f-in" id="au-c-sun" style="flex:1;"><option value="">Sun: Any</option><option value="dark" ${sunCond?.after === 'sunset' ? 'selected' : ''}>After sunset</option><option value="day" ${sunCond?.after === 'sunrise' ? 'selected' : ''}>During the day</option></select>
+            <select class="f-in" id="au-c-person" style="flex:1;"><option value="">Presence: Any</option>${persons.map(p => `<option value="${p}|home" ${personCond?.entity_id === p && personCond?.state === 'home' ? 'selected' : ''}>${this._t('{name} Home', { name: p.split('.')[1] })}</option><option value="${p}|not_home" ${personCond?.entity_id === p && personCond?.state === 'not_home' ? 'selected' : ''}>${this._t('{name} Away', { name: p.split('.')[1] })}</option>`).join('')}</select>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;">
-            <div class="sub-lbl" style="font-weight:700;">3. DANN (Aktionen)</div>
-            <button class="theme-pill" data-add-act="1">+ Aktion</button>
+            <div class="sub-lbl" style="font-weight:700;">3. THEN (Actions)</div>
+            <button class="theme-pill" data-add-act="1">+ Add action</button>
           </div>
           <datalist id="au-ent-dl">${allEntities.map(e => `<option value="${e}">`).join('')}</datalist>
           <div id="au-acts" class="form-grid">${acts.map((a, i) => renderActionRow(a, i)).join('')}</div>
           <div class="btn-row" style="margin-top:10px;">
-            <button class="pill-action on" data-save-au="1">Speichern</button>
-            ${existingId ? `<button class="pill-action" style="color:#ff453a;" data-del-au="1">Löschen</button>` : ''}
+            <button class="pill-action on" data-save-au="1">Save</button>
+            ${existingId ? `<button class="pill-action" style="color:#ff453a;" data-del-au="1">Delete</button>` : ''}
           </div>
         </div>
       </div>`;
@@ -667,9 +667,9 @@ Object.assign(AppleHomeGridCard.prototype, {
     const renderTrigFields = type => {
       const box = modal.querySelector('#au-trig-fields');
       if (type === 'time') box.innerHTML = `<input type="time" class="f-in" id="au-at" value="${this._esc(String(trig.at || '07:00').slice(0, 5))}">`;
-      else if (type === 'sun') box.innerHTML = `<div class="f-row"><select class="f-in" id="au-sun-ev" style="flex:1;"><option value="sunset" ${trig.event !== 'sunrise' ? 'selected' : ''}>Sonnenuntergang</option><option value="sunrise" ${trig.event === 'sunrise' ? 'selected' : ''}>Sonnenaufgang</option></select><input class="f-in" id="au-sun-off" style="width:110px;" value="${this._esc(trig.offset || '00:00:00')}"></div>`;
-      else if (type === 'numeric_state') box.innerHTML = `<div class="f-row"><input class="f-in" id="au-tent" list="au-ent-dl" value="${this._esc(trig.entity_id || '')}" placeholder="Entität" style="flex:1.5;"><input class="f-in" id="au-tattr" value="${this._esc(trig.attribute || '')}" placeholder="Attribut (opt.)" style="flex:1;"></div><div class="f-row"><input type="number" step="0.1" class="f-in" id="au-above" value="${this._esc(trig.above ?? '')}" placeholder="Über"><input type="number" step="0.1" class="f-in" id="au-below" value="${this._esc(trig.below ?? '')}" placeholder="Unter"></div>`;
-      else box.innerHTML = `<div class="f-row"><input class="f-in" id="au-tent" list="au-ent-dl" value="${this._esc(trig.entity_id || '')}" placeholder="Entität" style="flex:1.5;"><input class="f-in" id="au-tattr" value="${this._esc(trig.attribute || '')}" placeholder="Attribut (opt.)" style="flex:1;"><input class="f-in" id="au-to" value="${this._esc(trig.to ?? 'on')}" placeholder="Wert" style="width:85px;"></div>`;
+      else if (type === 'sun') box.innerHTML = `<div class="f-row"><select class="f-in" id="au-sun-ev" style="flex:1;"><option value="sunset" ${trig.event !== 'sunrise' ? 'selected' : ''}>Sunset</option><option value="sunrise" ${trig.event === 'sunrise' ? 'selected' : ''}>Sunrise</option></select><input class="f-in" id="au-sun-off" style="width:110px;" value="${this._esc(trig.offset || '00:00:00')}"></div>`;
+      else if (type === 'numeric_state') box.innerHTML = `<div class="f-row"><input class="f-in" id="au-tent" list="au-ent-dl" value="${this._esc(trig.entity_id || '')}" placeholder="Entity" style="flex:1.5;"><input class="f-in" id="au-tattr" value="${this._esc(trig.attribute || '')}" placeholder="Attribute (opt.)" style="flex:1;"></div><div class="f-row"><input type="number" step="0.1" class="f-in" id="au-above" value="${this._esc(trig.above ?? '')}" placeholder="Above"><input type="number" step="0.1" class="f-in" id="au-below" value="${this._esc(trig.below ?? '')}" placeholder="Below"></div>`;
+      else box.innerHTML = `<div class="f-row"><input class="f-in" id="au-tent" list="au-ent-dl" value="${this._esc(trig.entity_id || '')}" placeholder="Entity" style="flex:1.5;"><input class="f-in" id="au-tattr" value="${this._esc(trig.attribute || '')}" placeholder="Attribute (opt.)" style="flex:1;"><input class="f-in" id="au-to" value="${this._esc(trig.to ?? 'on')}" placeholder="Value" style="width:85px;"></div>`;
     };
 
     const bindRm = () => modal.querySelectorAll('[data-rm-act]').forEach(b => b.onclick = () => { if (modal.querySelectorAll('.act-item').length > 1) b.closest('.act-item').remove(); });
@@ -711,7 +711,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const newActs = [...modal.querySelectorAll('.act-item')].map(row => {
         const svc = row.querySelector('.act-svc').value, tgt = row.querySelector('.act-tgt').value.trim(), par = row.querySelector('.act-par').value.trim();
         const obj = { action: svc };
-        if (svc.startsWith('notify.')) obj.data = { title: alias, message: par || `${alias} ausgelöst` };
+        if (svc.startsWith('notify.')) obj.data = { title: alias, message: par || this._t('{name} triggered', { name: alias }) };
         else {
           if (tgt) obj.target = { entity_id: tgt };
           if (svc === 'climate.set_temperature' && par) obj.data = { temperature: Number(par) };
@@ -736,7 +736,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     const entityId = prefillEntity || trig.entity_id || '';
     const dom = entityId.split('.')[0];
     const mainSvc = this._getUserMainDevice();
-    const userName = this._hass?.user?.name || 'Nutzer';
+    const userName = this._hass?.user?.name || 'User';
     const userPerson = this._getUserPersonEntity();
     const presCond = conds.find(c => c.condition === 'state' && c.entity_id === userPerson);
     const initPresence = presCond?.state === 'home' ? 'home' : (presCond?.state === 'not_home' ? 'not_home' : 'any');
@@ -748,61 +748,61 @@ Object.assign(AppleHomeGridCard.prototype, {
 
     const allEntities = this._hass ? Object.keys(this._hass.states).sort() : [];
     const curAttrs = (entityId && this._hass?.states[entityId]?.attributes) ? Object.keys(this._hass.states[entityId].attributes).sort() : [];
-    const friendlyEnt = entityId ? (this._hass?.states[entityId]?.attributes?.friendly_name || entityId) : 'Gerät';
+    const friendlyEnt = entityId ? (this._hass?.states[entityId]?.attributes?.friendly_name || entityId) : 'Device';
 
     const modal = document.createElement('div');
     modal.className = 'modal-backdrop';
     modal.innerHTML = `
       <div class="modal-sheet theme-${this._prefs.theme}" style="max-width:460px;">
         <div class="modal-hdr">
-          <div class="modal-title">🔔 Mitteilung</div>
+          <div class="modal-title">🔔 Notification</div>
           <div style="display:flex;gap:6px;">
             ${existingId ? `<button class="theme-pill" data-open-ha-ed="1">⚙️ HA Editor</button>` : ''}
             <button class="modal-close" data-close="1">✕</button>
           </div>
         </div>
         <div class="form-grid">
-          <div class="device-pill">📱 Hauptgerät (${this._esc(userName)}): notify.${this._esc(mainSvc)}</div>
-          <label class="f-lbl">Entität überwachen
-            <input class="f-in" id="nt-ent" list="nt-ent-dl" value="${this._esc(entityId)}" placeholder="z.B. climate.thermostat_wohnzimmer">
+          <div class="device-pill">📱 ${this._t('Primary device ({user})', { user: this._esc(userName) })}: notify.${this._esc(mainSvc)}</div>
+          <label class="f-lbl">Monitor entity
+            <input class="f-in" id="nt-ent" list="nt-ent-dl" value="${this._esc(entityId)}" placeholder="e.g. climate.living_room_thermostat">
             <datalist id="nt-ent-dl">${allEntities.map(e => `<option value="${e}">`).join('')}</datalist>
           </label>
-          <label class="f-lbl">Attribut überwachen (leer = Hauptzustand)
-            <input class="f-in" id="nt-attr" list="nt-attr-dl" value="${this._esc(initAttr)}" placeholder="z.B. current_temperature, battery_level">
+          <label class="f-lbl">Monitor attribute (blank = primary state)
+            <input class="f-in" id="nt-attr" list="nt-attr-dl" value="${this._esc(initAttr)}" placeholder="e.g. current_temperature, battery_level">
             <datalist id="nt-attr-dl">${curAttrs.map(a => `<option value="${a}">`).join('')}</datalist>
           </label>
           <div class="f-row">
-            <label class="f-lbl" style="flex:1;">Bedingung
+            <label class="f-lbl" style="flex:1;">Condition
               <select class="f-in" id="nt-op">
-                <option value="eq" ${initOp === 'eq' ? 'selected' : ''}>Ist gleich (=)</option>
-                <option value="below" ${initOp === 'below' ? 'selected' : ''}>Unter (&lt;)</option>
-                <option value="above" ${initOp === 'above' ? 'selected' : ''}>Über (&gt;)</option>
+                <option value="eq" ${initOp === 'eq' ? 'selected' : ''}>Equals (=)</option>
+                <option value="below" ${initOp === 'below' ? 'selected' : ''}>Below (&lt;)</option>
+                <option value="above" ${initOp === 'above' ? 'selected' : ''}>Above (&gt;)</option>
               </select>
             </label>
-            <label class="f-lbl" style="flex:1;">Wert
-              <input class="f-in" id="nt-val" list="nt-states-dl" value="${this._esc(initVal)}" placeholder="z.B. 20 oder open">
+            <label class="f-lbl" style="flex:1;">Value
+              <input class="f-in" id="nt-val" list="nt-states-dl" value="${this._esc(initVal)}" placeholder="e.g. 20 or open">
               <datalist id="nt-states-dl"><option value="on"><option value="off"><option value="open"><option value="closed"><option value="unlocked"><option value="locked"><option value="home"><option value="not_home"></datalist>
             </label>
-            <label class="f-lbl" style="width:92px;">Dauer (s)<input type="number" min="0" class="f-in" id="nt-for" value="${this._esc(trig.for?.seconds ?? 0)}"></label>
+            <label class="f-lbl" style="width:92px;">Duration (s)<input type="number" min="0" class="f-in" id="nt-for" value="${this._esc(trig.for?.seconds ?? 0)}"></label>
           </div>
-          <label class="f-lbl">Titel<input class="f-in" id="nt-title" value="${this._esc(act.data?.title || friendlyEnt)}"></label>
-          <label class="f-lbl">Nachricht<input class="f-in" id="nt-msg" value="${this._esc(act.data?.message || `${friendlyEnt}: ${initAttr || 'Status'} ${initOp === 'below' ? '<' : (initOp === 'above' ? '>' : '=')} ${initVal}`)}"></label>
+          <label class="f-lbl">Title<input class="f-in" id="nt-title" value="${this._esc(act.data?.title || friendlyEnt)}"></label>
+          <label class="f-lbl">Message<input class="f-in" id="nt-msg" value="${this._esc(act.data?.message || `${friendlyEnt}: ${initAttr || 'Status'} ${initOp === 'below' ? '<' : (initOp === 'above' ? '>' : '=')} ${initVal}`)}"></label>
           <label class="ios-row">
-            <span style="color:#ff6961;font-weight:600;">🚨 Dringend (Lautlos/Fokus umgehen)</span>
+            <span style="color:#ff6961;font-weight:600;">🚨 Urgent (bypass silent/Focus)</span>
             <input type="checkbox" class="ios-chk danger" id="nt-urgent" ${isUrgent ? 'checked' : ''}>
           </label>
           ${userPerson ? `
-            <div class="f-lbl">Anwesenheit (${this._esc(userPerson)})
+            <div class="f-lbl">${this._t('Presence ({entity})', { entity: this._esc(userPerson) })}
               <div class="seg-ctrl" id="nt-pres" data-val="${initPresence}">
-                <button type="button" class="seg-btn ${initPresence === 'any' ? 'active' : ''}" data-p="any">Immer</button>
-                <button type="button" class="seg-btn ${initPresence === 'home' ? 'active' : ''}" data-p="home">Nur anwesend</button>
-                <button type="button" class="seg-btn ${initPresence === 'not_home' ? 'active' : ''}" data-p="not_home">Nur abwesend</button>
+                <button type="button" class="seg-btn ${initPresence === 'any' ? 'active' : ''}" data-p="any">Always</button>
+                <button type="button" class="seg-btn ${initPresence === 'home' ? 'active' : ''}" data-p="home">Only when home</button>
+                <button type="button" class="seg-btn ${initPresence === 'not_home' ? 'active' : ''}" data-p="not_home">Only when away</button>
               </div>
             </div>` : ''}
           <div class="btn-row" style="margin-top:10px;">
-            <button class="pill-action on" data-save-nt="1">Speichern</button>
+            <button class="pill-action on" data-save-nt="1">Save</button>
             <button class="pill-action" data-test-nt="1">Test</button>
-            ${existingId ? `<button class="pill-action" style="color:#ff453a;" data-del-nt="1">Löschen</button>` : ''}
+            ${existingId ? `<button class="pill-action" style="color:#ff453a;" data-del-nt="1">Delete</button>` : ''}
           </div>
         </div>
       </div>`;
@@ -825,7 +825,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const ent = modal.querySelector('#nt-ent')?.value.trim() || '';
       const urgent = modal.querySelector('#nt-urgent').checked;
       this._call('notify', mainSvc, this._urgentPayload(modal.querySelector('#nt-title').value || 'Test', modal.querySelector('#nt-msg').value || 'Test', urgent, ent));
-      this._toast(`Test${urgent ? ' (DRINGEND)' : ''} an notify.${mainSvc}`);
+      this._toast(this._t('Test{urgent} to notify.{service}', { urgent: urgent ? this._t(' (URGENT)') : '', service: mainSvc }));
     });
     modal.querySelector('[data-del-nt]')?.addEventListener('click', async () => { await this._deleteAutomationConfig(existingId); modal.remove(); });
 
@@ -835,11 +835,11 @@ Object.assign(AppleHomeGridCard.prototype, {
       const op = modal.querySelector('#nt-op').value;
       const val = modal.querySelector('#nt-val').value.trim();
       const forSec = Number(modal.querySelector('#nt-for').value || 0);
-      const title = modal.querySelector('#nt-title').value.trim() || 'Zuhause';
+      const title = modal.querySelector('#nt-title').value.trim() || 'Home';
       const msg = modal.querySelector('#nt-msg').value.trim() || `${ent}: ${val}`;
       const urgent = modal.querySelector('#nt-urgent').checked;
       const pres = modal.querySelector('#nt-pres')?.dataset.val || 'any';
-      if (!ent || !val) { this._toast('Entität & Wert nötig', true); return; }
+      if (!ent || !val) { this._toast('Entity and value are required', true); return; }
 
       const id = existingId || `ahgc_notify_${this._userId.slice(0, 8)}_${Date.now()}`;
       if (!Array.isArray(this._userPrefs.notifyIds)) this._userPrefs.notifyIds = [];
@@ -854,7 +854,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       let triggerObj;
       if (op === 'below' || op === 'above') {
         const num = Number(val);
-        if (Number.isNaN(num)) { this._toast('Wert muss Zahl sein', true); return; }
+        if (Number.isNaN(num)) { this._toast('Value must be a number', true); return; }
         triggerObj = { platform: 'numeric_state', entity_id: ent, [op]: num };
       } else {
         triggerObj = { platform: 'state', entity_id: ent, to: val };
@@ -894,19 +894,19 @@ Object.assign(AppleHomeGridCard.prototype, {
     modal.className = 'modal-backdrop';
     modal.innerHTML = `
       <div class="modal-sheet theme-${this._prefs.theme}" style="max-width:440px;">
-        <div class="modal-hdr"><div class="modal-title">📢 Intercom / Durchsage</div><button class="modal-close" data-close="1">✕</button></div>
+        <div class="modal-hdr"><div class="modal-title">📢 Intercom / Announcement</div><button class="modal-close" data-close="1">✕</button></div>
         <div class="form-grid">
-          <label class="f-lbl">Nachricht<textarea class="f-in" id="ic-msg" rows="3" placeholder="Essen ist fertig!"></textarea></label>
-          <label class="f-lbl">Ziel
+          <label class="f-lbl">Message<textarea class="f-in" id="ic-msg" rows="3" placeholder="Dinner is ready!"></textarea></label>
+          <label class="f-lbl">Target
             <select class="f-in" id="ic-target">
-              <optgroup label="Push-Mitteilung">
-                <option value="notify:__all__">Alle Mobilgeräte</option>
+              <optgroup label="Push notification">
+                <option value="notify:__all__">All mobile devices</option>
                 ${notifySvcs.map(s => `<option value="notify:${s}">notify.${s}</option>`).join('')}
               </optgroup>
-              ${mps.length ? `<optgroup label="Lautsprecher (TTS)">${mps.map(m => `<option value="tts:${m}">${this._esc(this._hass.states[m]?.attributes?.friendly_name || m)}</option>`).join('')}</optgroup>` : ''}
+              ${mps.length ? `<optgroup label="Speakers (TTS)">${mps.map(m => `<option value="tts:${m}">${this._esc(this._hass.states[m]?.attributes?.friendly_name || m)}</option>`).join('')}</optgroup>` : ''}
             </select>
           </label>
-          <div class="btn-row" style="margin-top:8px;"><button class="pill-action on" data-send-ic="1">Senden</button></div>
+          <div class="btn-row" style="margin-top:8px;"><button class="pill-action on" data-send-ic="1">Send</button></div>
         </div>
       </div>`;
     modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
@@ -917,21 +917,21 @@ Object.assign(AppleHomeGridCard.prototype, {
       const [kind, id] = tgt.split(':');
       if (kind === 'notify') {
         const targets = id === '__all__' ? notifySvcs.filter(s => s.startsWith('mobile_app_')) : [id];
-        (targets.length ? targets : [this._getUserMainDevice()]).forEach(s => this._call('notify', s, { title: `📢 ${this._hass?.user?.name || 'Zuhause'}`, message: msg }));
+        (targets.length ? targets : [this._getUserMainDevice()]).forEach(s => this._call('notify', s, { title: `📢 ${this._hass?.user?.name || 'Home'}`, message: msg }));
       } else if (kind === 'tts') {
         if (ttsEnts.length && ttsSvcs.includes('speak')) this._call('tts', 'speak', { media_player_entity_id: id, message: msg }, { entity_id: ttsEnts[0] });
         else if (ttsSvcs.includes('cloud_say')) this._call('tts', 'cloud_say', { entity_id: id, message: msg });
         else if (ttsSvcs.includes('google_translate_say')) this._call('tts', 'google_translate_say', { entity_id: id, message: msg });
-        else { this._toast('Kein TTS-Dienst in HA gefunden', true); return; }
+        else { this._toast('No TTS service found in Home Assistant', true); return; }
       }
-      this._toast('Durchsage gesendet');
+      this._toast('Announcement sent');
       modal.remove();
     });
     this.shadowRoot.appendChild(modal);
   }
 });
 Object.assign(AppleHomeGridCard.prototype, {
-  _openExportImportModal(customObj = null, subtitle = 'Layout sichern oder auf anderem Browser importieren:') {
+  _openExportImportModal(customObj = null, subtitle = 'Back up layout or import it in another browser:') {
     this.shadowRoot.querySelector('.modal-backdrop')?.remove();
     const jsonStr = JSON.stringify(customObj || this._prefs, null, 2);
     const modal = document.createElement('div');
@@ -942,14 +942,14 @@ Object.assign(AppleHomeGridCard.prototype, {
         <div class="sub-lbl" style="margin-bottom:8px;">${this._esc(subtitle)}</div>
         <textarea class="edit-area" id="ei-area">${this._esc(jsonStr)}</textarea>
         <div class="btn-row" style="margin-top:10px;">
-          <button class="pill-action on" data-copy="1">Kopieren</button>
-          <button class="pill-action" data-dl="1">⬇ Datei</button>
-          ${!customObj ? `<button class="pill-action" data-import="1">⬆ JSON anwenden</button>` : ''}
+          <button class="pill-action on" data-copy="1">Copy</button>
+          <button class="pill-action" data-dl="1">⬇ File</button>
+          ${!customObj ? `<button class="pill-action" data-import="1">⬆ Apply JSON</button>` : ''}
         </div>
       </div>`;
     modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
     modal.querySelector('[data-close]')?.addEventListener('click', () => modal.remove());
-    modal.querySelector('[data-copy]')?.addEventListener('click', () => { navigator.clipboard?.writeText(modal.querySelector('#ei-area').value); this._toast('Kopiert!'); });
+    modal.querySelector('[data-copy]')?.addEventListener('click', () => { navigator.clipboard?.writeText(modal.querySelector('#ei-area').value); this._toast('Copied!'); });
     modal.querySelector('[data-dl]')?.addEventListener('click', () => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([modal.querySelector('#ei-area').value], { type: 'application/json' }));
@@ -964,8 +964,8 @@ Object.assign(AppleHomeGridCard.prototype, {
         this._savePrefs();
         modal.remove();
         this._render();
-        this._toast('Layout importiert!');
-      } catch { this._toast('Ungültiges JSON', true); }
+        this._toast('Layout imported!');
+      } catch { this._toast('Invalid JSON', true); }
     });
     this.shadowRoot.appendChild(modal);
   },
@@ -985,7 +985,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     return Boolean(customElements.get('ha-entity-picker'));
   },
 
-  async _mountEntityPicker(host, { value = '', label = 'Entität', domains = null, onChange = null } = {}) {
+  async _mountEntityPicker(host, { value = '', label = 'Entity', domains = null, onChange = null } = {}) {
     if (!host || !this._hass) return;
     host.innerHTML = '';
     const hasNative = await this._ensureHaPickers();
@@ -1010,7 +1010,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       .filter(eid => !domains?.length || domains.includes(eid.split('.')[0]))
       .sort();
     host.innerHTML = `
-      <input class="f-in" type="search" autocomplete="off" value="${this._esc(value)}" placeholder="${this._esc(label)} suchen…">
+      <input class="f-in" type="search" autocomplete="off" value="${this._esc(value)}" placeholder="${this._esc(this._t('Search {value}…', { value: this._t(label) }))}">
       <div class="wiz-fb-list" style="display:none;"></div>`;
     const inp = host.querySelector('input');
     const list = host.querySelector('.wiz-fb-list');
@@ -1042,24 +1042,24 @@ Object.assign(AppleHomeGridCard.prototype, {
     modal.className = 'modal-backdrop';
 
     const types = [
-      { id: 'entity', icon: 'mdi:devices', title: 'Gerät / Entität', sub: 'Licht, Klima, Sensor, TV, Sauger…' },
-      { id: 'group', icon: 'mdi:lightbulb-group', title: 'Gruppe', sub: 'Mehrere Lichter/Schalter bündeln' },
-      { id: 'energy_flow', icon: 'mdi:solar-power', title: 'Energiefluss', sub: 'Solar, Akku, Netz & Haus (2×2)', size: { c: 2, r: 2 } },
-      { id: 'history_graph', icon: 'mdi:chart-line', title: 'Verlaufsgrafik', sub: 'Sensor-Verlauf als Graph (2×2)', size: { c: 2, r: 2 } },
-      { id: 'todo', icon: 'mdi:checkbox-marked-outline', title: 'To-do Liste', sub: 'Einkaufs- / Aufgabenliste (2×2)', domains: ['todo'], size: { c: 2, r: 2 } },
-      { id: 'trash', icon: 'mdi:trash-can-outline', title: 'Müllkalender', sub: 'Nächste Abholtermine (2×2)', domains: ['calendar'], size: { c: 2, r: 2 } },
-      { id: 'appliance', icon: 'mdi:washing-machine', title: 'Haushaltsgerät', sub: 'Status + Restzeit / Fortschritt' },
-      { id: 'advanced', icon: 'mdi:tune-variant', title: 'Manuell / Erweitert', sub: 'Templates, Navigation, volle Optionen' }
+      { id: 'entity', icon: 'mdi:devices', title: 'Device / Entity', sub: 'Light, climate, sensor, TV, vacuum…' },
+      { id: 'group', icon: 'mdi:lightbulb-group', title: 'Group', sub: 'Combine multiple lights/switches' },
+      { id: 'energy_flow', icon: 'mdi:solar-power', title: 'Energy flow', sub: 'Solar, battery, grid & home (2×2)', size: { c: 2, r: 2 } },
+      { id: 'history_graph', icon: 'mdi:chart-line', title: 'History graph', sub: 'Sensor history graph (2×2)', size: { c: 2, r: 2 } },
+      { id: 'todo', icon: 'mdi:checkbox-marked-outline', title: 'To-do list', sub: 'Shopping / task list (2×2)', domains: ['todo'], size: { c: 2, r: 2 } },
+      { id: 'trash', icon: 'mdi:trash-can-outline', title: 'Waste collection calendar', sub: 'Upcoming collection dates (2×2)', domains: ['calendar'], size: { c: 2, r: 2 } },
+      { id: 'appliance', icon: 'mdi:washing-machine', title: 'Appliance', sub: 'Status + time remaining / progress' },
+      { id: 'advanced', icon: 'mdi:tune-variant', title: 'Manual / Advanced', sub: 'Templates, navigation, full options' }
     ];
 
     const domainFilters = [
-      { id: '', label: 'Alle' },
-      { id: 'light', label: 'Licht' },
-      { id: 'climate,fan', label: 'Klima' },
-      { id: 'switch,input_boolean', label: 'Schalter' },
+      { id: '', label: 'All' },
+      { id: 'light', label: 'Light' },
+      { id: 'climate,fan', label: 'Climate' },
+      { id: 'switch,input_boolean', label: 'Switch' },
       { id: 'sensor,binary_sensor', label: 'Sensor' },
-      { id: 'media_player,remote', label: 'Medien' },
-      { id: 'cover,lock,vacuum,camera', label: 'Geräte' }
+      { id: 'media_player,remote', label: 'Media' },
+      { id: 'cover,lock,vacuum,camera', label: 'Devices' }
     ];
 
     const state = {
@@ -1100,10 +1100,10 @@ Object.assign(AppleHomeGridCard.prototype, {
         modal.innerHTML = `
           <div class="modal-sheet theme-${this._prefs.theme}" style="max-width:430px;">
             <div class="modal-hdr">
-              <div class="modal-title">Kachel hinzufügen</div>
+              <div class="modal-title">Add tile</div>
               <button class="modal-close" data-close="1">✕</button>
             </div>
-            <div class="sub-lbl" style="margin-bottom:10px;">Schritt 1/2 · Typ wählen</div>
+            <div class="sub-lbl" style="margin-bottom:10px;">Step 1/2 · Choose type</div>
             <div class="wiz-grid">
               ${types.map(t => `
                 <button type="button" class="wiz-card" data-wiz-type="${t.id}">
@@ -1121,7 +1121,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           state.step = 2;
           state.entity = '';
           state.entities = [];
-          state.name = id === 'energy_flow' ? 'Energie' : (id === 'trash' ? 'Müll' : '');
+          state.name = id === 'energy_flow' ? 'Energy' : (id === 'trash' ? 'Waste' : '');
           state.nameTouched = false;
           state.domainFilter = '';
           state.extra = {};
@@ -1139,12 +1139,12 @@ Object.assign(AppleHomeGridCard.prototype, {
         <div class="modal-sheet theme-${this._prefs.theme}" style="max-width:440px;">
           <div class="modal-hdr">
             <div style="display:flex;align-items:center;gap:8px;">
-              <button class="modal-close" data-wiz-back="1" title="Zurück">←</button>
+              <button class="modal-close" data-wiz-back="1" title="Back">←</button>
               <div class="modal-title">${this._esc(tp.title)}</div>
             </div>
             <button class="modal-close" data-close="1">✕</button>
           </div>
-          <div class="sub-lbl" style="margin-bottom:10px;">Schritt 2/2 · ${isEnergy ? 'Sensoren wählen' : (isMulti ? 'Entitäten wählen' : 'Entität wählen')}</div>
+          <div class="sub-lbl" style="margin-bottom:10px;">${this._t(isEnergy ? 'Step 2/2 · Choose sensors' : (isMulti ? 'Step 2/2 · Choose entities' : 'Step 2/2 · Choose entity'))}</div>
           <div class="form-grid">
             ${tp.id === 'entity' ? `
               <div class="rich-chips">
@@ -1162,11 +1162,11 @@ Object.assign(AppleHomeGridCard.prototype, {
               ${isAppliance ? `<div data-ep="remaining_entity"></div><div data-ep="progress_entity"></div>` : ''}
             `}
             <label class="f-lbl">Name (optional)
-              <input class="f-in" id="wiz-name" value="${this._esc(state.name)}" placeholder="Automatisch aus HA">
+              <input class="f-in" id="wiz-name" value="${this._esc(state.name)}" placeholder="Automatic from HA">
             </label>
-            <div class="sub-lbl" style="font-size:11px;">Erweiterte Optionen danach über das Stift-Symbol auf der Kachel.</div>
+            <div class="sub-lbl" style="font-size:11px;">You can configure advanced options later using the tile's pencil icon.</div>
             <div class="btn-row" style="margin-top:6px;">
-              <button class="pill-action on" data-wiz-save="1">Hinzufügen</button>
+              <button class="pill-action on" data-wiz-save="1">Add</button>
             </div>
           </div>
         </div>`;
@@ -1196,7 +1196,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         const doms = tp.domains || (state.domainFilter ? state.domainFilter.split(',') : null);
         this._mountEntityPicker(host, {
           value: isMulti ? '' : state.entity,
-          label: isMulti ? 'Entität hinzufügen' : 'Entität suchen',
+          label: isMulti ? 'Add entity' : 'Search entities',
           domains: doms,
           onChange: val => {
             if (isMulti) {
@@ -1224,11 +1224,11 @@ Object.assign(AppleHomeGridCard.prototype, {
 
       if (isEnergy) {
         [
-          ['solar_entity', 'Solar Leistung (W)'],
-          ['soc_entity', 'Akku Ladestand (%)'],
-          ['battery_entity', 'Akku Leistung (W, opt.)'],
-          ['grid_entity', 'Netz Leistung (W, opt.)'],
-          ['home_entity', 'Hausverbrauch (W, opt.)']
+          ['solar_entity', 'Solar power (W)'],
+          ['soc_entity', 'Battery level (%)'],
+          ['battery_entity', 'Battery power (W, opt.)'],
+          ['grid_entity', 'Grid power (W, opt.)'],
+          ['home_entity', 'Home consumption (W, opt.)']
         ].forEach(([k, lbl]) => {
           this._mountEntityPicker(modal.querySelector(`[data-ep="${k}"]`), {
             value: state.extra[k] || '',
@@ -1243,13 +1243,13 @@ Object.assign(AppleHomeGridCard.prototype, {
         if (isAppliance) {
           this._mountEntityPicker(modal.querySelector('[data-ep="remaining_entity"]'), {
             value: state.extra.remaining_entity || '',
-            label: 'Restzeit / Endzeit (optional)',
+            label: 'Time remaining / end time (optional)',
             domains: ['sensor'],
             onChange: v => { state.extra.remaining_entity = v; }
           });
           this._mountEntityPicker(modal.querySelector('[data-ep="progress_entity"]'), {
             value: state.extra.progress_entity || '',
-            label: 'Fortschritt % (optional)',
+            label: 'Progress % (optional)',
             domains: ['sensor'],
             onChange: v => { state.extra.progress_entity = v; }
           });
@@ -1262,16 +1262,16 @@ Object.assign(AppleHomeGridCard.prototype, {
         let tile = null;
 
         if (isEnergy) {
-          if (!state.extra.solar_entity && !state.extra.home_entity) { this._toast('Mind. Solar oder Haus wählen', true); return; }
-          tile = { id, name: customName || 'Energie', widget_type: 'energy_flow', ...state.extra };
+          if (!state.extra.solar_entity && !state.extra.home_entity) { this._toast('Select at least solar or home', true); return; }
+          tile = { id, name: customName || 'Energy', widget_type: 'energy_flow', ...state.extra };
         } else if (tp.id === 'trash') {
-          if (!state.entities.length) { this._toast('Mind. 1 Kalender wählen', true); return; }
-          tile = { id, name: customName || 'Müll', widget_type: 'trash', calendars: [...state.entities] };
+          if (!state.entities.length) { this._toast('Select at least one calendar', true); return; }
+          tile = { id, name: customName || 'Waste', widget_type: 'trash', calendars: [...state.entities] };
         } else if (tp.id === 'group') {
-          if (!state.entities.length) { this._toast('Mind. 1 Entität wählen', true); return; }
-          tile = { id, name: customName || 'Gruppe', entity: state.entities[0], entities: [...state.entities] };
+          if (!state.entities.length) { this._toast('Select at least one entity', true); return; }
+          tile = { id, name: customName || 'Group', entity: state.entities[0], entities: [...state.entities] };
         } else {
-          if (!state.entity) { this._toast('Bitte Entität wählen', true); return; }
+          if (!state.entity) { this._toast('Please select an entity', true); return; }
           const fn = this._hass?.states[state.entity]?.attributes?.friendly_name || state.entity.split('.')[1];
           tile = { id, name: customName || fn, entity: state.entity };
           if (['history_graph', 'todo', 'appliance'].includes(tp.id)) tile.widget_type = tp.id;
@@ -1293,7 +1293,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (!tile && !forceFull) { this._openAddTileWizard(); return; }
     this.shadowRoot.querySelector('.modal-backdrop')?.remove();
     const isNew = !tile;
-    const t = tile ? { ...tile } : { id: 'tile_' + Date.now(), name: 'Neue Kachel', entity: '', icon: '', color: '#ff9f0a', content_mode: 'auto', scheduler: false };
+    const t = tile ? { ...tile } : { id: 'tile_' + Date.now(), name: 'New tile', entity: '', icon: '', color: '#ff9f0a', content_mode: 'auto', scheduler: false };
     const curSz = this._getTileSize(t), maxCols = this._getGridCols(), maxRows = Number(this._config.max_tile_rows || 12);
     const curAttrs = (t.entity && this._hass?.states[t.entity]?.attributes) ? Object.keys(this._hass.states[t.entity].attributes).sort() : [];
 
@@ -1301,51 +1301,51 @@ Object.assign(AppleHomeGridCard.prototype, {
     modal.className = 'modal-backdrop';
     modal.innerHTML = `
       <div class="modal-sheet theme-${this._prefs.theme}" style="max-width:450px;">
-        <div class="modal-hdr"><div class="modal-title">${isNew ? 'Kachel hinzufügen' : 'Kachel bearbeiten'}</div><button class="modal-close" data-close="1">✕</button></div>
+        <div class="modal-hdr"><div class="modal-title">${isNew ? 'Add tile' : 'Edit tile'}</div><button class="modal-close" data-close="1">✕</button></div>
         <div class="form-grid">
           <div class="f-row">
             <label class="f-lbl" style="flex:1;">Name<input class="f-in" id="te-name" value="${this._esc(t.name || '')}"></label>
-            <label class="f-lbl" style="flex:1;">Raum<input class="f-in" id="te-room" value="${this._esc(t.room || '')}" placeholder="Auto aus HA"></label>
+            <label class="f-lbl" style="flex:1;">Room<input class="f-in" id="te-room" value="${this._esc(t.room || '')}" placeholder="Auto from HA"></label>
           </div>
           <div class="f-row">
-            <label class="f-lbl" style="flex:1;">Breite (Spalten 1–${maxCols})<input type="number" min="1" max="${maxCols}" class="f-in" id="te-cols" value="${curSz.c}"></label>
-            <label class="f-lbl" style="flex:1;">Höhe (Zeilen 1–${maxRows})<input type="number" min="1" max="${maxRows}" class="f-in" id="te-rows" value="${curSz.r}"></label>
+            <label class="f-lbl" style="flex:1;">${this._t('Width (columns 1–{value})', { value: maxCols })}<input type="number" min="1" max="${maxCols}" class="f-in" id="te-cols" value="${curSz.c}"></label>
+            <label class="f-lbl" style="flex:1;">${this._t('Height (rows 1–{value})', { value: maxRows })}<input type="number" min="1" max="${maxRows}" class="f-in" id="te-rows" value="${curSz.r}"></label>
           </div>
-          <div class="f-lbl">Entität
+          <div class="f-lbl">Entity
             <div data-te-ep="entity"></div>
             <input type="hidden" id="te-entity" value="${this._esc(t.entity || '')}">
           </div>
           <div class="f-row">
-            <label class="f-lbl" style="flex:1;">Attribut als Wert
+            <label class="f-lbl" style="flex:1;">Attribute as value
               <input class="f-in" id="te-attr" list="ha-attr-list" value="${this._esc(t.attribute || '')}" placeholder="optional">
               <datalist id="ha-attr-list">${curAttrs.map(a => `<option value="${a}">`).join('')}</datalist>
             </label>
-            <label class="f-lbl" style="width:76px;">Einheit<input class="f-in" id="te-unit" value="${this._esc(t.unit || '')}" placeholder="°C"></label>
+            <label class="f-lbl" style="width:76px;">Unit<input class="f-in" id="te-unit" value="${this._esc(t.unit || '')}" placeholder="°C"></label>
           </div>
-          <label class="f-lbl">Multi-Entitäten (Gruppe, kommagetrennt)<input class="f-in" id="te-entities" value="${this._esc(Array.isArray(t.entities) ? t.entities.join(', ') : '')}"></label>
+          <label class="f-lbl">Multiple entities (group, comma-separated)<input class="f-in" id="te-entities" value="${this._esc(Array.isArray(t.entities) ? t.entities.join(', ') : '')}"></label>
           <div class="f-row">
             <div class="f-lbl" style="flex:1;">Icon<div data-te-ip="icon"></div><input type="hidden" id="te-icon" value="${this._esc(t.icon || '')}"></div>
-            <label class="f-lbl" style="width:70px;">Farbe<input type="color" class="f-in" id="te-color" value="${this._esc(t.color || '#ff9f0a')}" style="height:36px;padding:2px;"></label>
+            <label class="f-lbl" style="width:70px;">Color<input type="color" class="f-in" id="te-color" value="${this._esc(t.color || '#ff9f0a')}" style="height:36px;padding:2px;"></label>
           </div>
-          <label class="f-lbl">Karten-Inhalt (große Kacheln)
+          <label class="f-lbl">Card content (large tiles)
             <select class="f-in" id="te-mode">
-              <option value="auto" ${(t.content_mode || 'auto') === 'auto' ? 'selected' : ''}>Automatisch</option>
-              <option value="compact" ${t.content_mode === 'compact' ? 'selected' : ''}>Kompakt</option>
-              <option value="controls" ${t.content_mode === 'controls' ? 'selected' : ''}>Steuerelemente</option>
-              <option value="map" ${t.content_mode === 'map' ? 'selected' : ''}>Karte / Kamera</option>
-              <option value="attributes" ${t.content_mode === 'attributes' ? 'selected' : ''}>Attribut-Liste</option>
+              <option value="auto" ${(t.content_mode || 'auto') === 'auto' ? 'selected' : ''}>Automatic</option>
+              <option value="compact" ${t.content_mode === 'compact' ? 'selected' : ''}>Compact</option>
+              <option value="controls" ${t.content_mode === 'controls' ? 'selected' : ''}>Controls</option>
+              <option value="map" ${t.content_mode === 'map' ? 'selected' : ''}>Map / Camera</option>
+              <option value="attributes" ${t.content_mode === 'attributes' ? 'selected' : ''}>Attribute list</option>
               <option value="scheduler" ${t.content_mode === 'scheduler' ? 'selected' : ''}>Curve Scheduler inline</option>
-              <option value="custom" ${t.content_mode === 'custom' ? 'selected' : ''}>Manueller Inhalt / Template</option>
+              <option value="custom" ${t.content_mode === 'custom' ? 'selected' : ''}>Manual content / Template</option>
             </select>
           </label>
-          <label class="f-lbl">Attribut-Liste (kommagetrennt)
+          <label class="f-lbl">Attribute list (comma-separated)
             <input class="f-in" id="te-extra-attrs" value="${this._esc(Array.isArray(t.display_attributes) ? t.display_attributes.join(', ') : '')}">
             <div class="rich-chips" id="te-attr-chips" style="margin-top:4px;max-height:74px;overflow-y:auto;"></div>
           </label>
-          <label class="f-lbl">Manueller Inhalt ({{state}}, {{attr.x}}, {{states.id}})<input class="f-in" id="te-custom-body" value="${this._esc(t.custom_body || '')}"></label>
+          <label class="f-lbl">Manual content ({{state}}, {{attr.x}}, {{states.id}})<input class="f-in" id="te-custom-body" value="${this._esc(t.custom_body || '')}"></label>
           <div class="f-row">
-            <div class="f-lbl" style="flex:1;">Kamera-Entity<div data-te-ep="cam"></div><input type="hidden" id="te-cam" value="${this._esc(t.camera_entity || '')}"></div>
-            <div class="f-lbl" style="flex:1;">Remote-Entity<div data-te-ep="rem"></div><input type="hidden" id="te-rem" value="${this._esc(t.remote_entity || '')}"></div>
+            <div class="f-lbl" style="flex:1;">Camera entity<div data-te-ep="cam"></div><input type="hidden" id="te-cam" value="${this._esc(t.camera_entity || '')}"></div>
+            <div class="f-lbl" style="flex:1;">Remote entity<div data-te-ep="rem"></div><input type="hidden" id="te-rem" value="${this._esc(t.remote_entity || '')}"></div>
           </div>
           <label class="ios-row">
             <span>📅 Curve Scheduler</span>
@@ -1355,31 +1355,31 @@ Object.assign(AppleHomeGridCard.prototype, {
           <input type="hidden" id="te-sched-ent" value="${this._esc(t.scheduler_entity || '')}">
           <div class="f-row">
             <label class="ios-row" style="flex:1;">
-              <span>🛡️ Bestätigen</span>
+              <span>🛡️ Confirm</span>
               <input type="checkbox" class="ios-chk" id="te-confirm" ${t.confirm ? 'checked' : ''}>
             </label>
             <label class="f-lbl" style="width:110px;">PIN (opt.)
-              <input class="f-in" id="te-pin" value="${this._esc(t.pin || '')}" placeholder="z.B. 1234">
+              <input class="f-in" id="te-pin" value="${this._esc(t.pin || '')}" placeholder="e.g. 1234">
             </label>
           </div>
           <div class="f-row">
-            <label class="f-lbl" style="flex:1;">Nur zeigen wenn Zustand =<input class="f-in" id="te-sw-state" value="${this._esc(Array.isArray(t.show_when?.state) ? t.show_when.state.join(', ') : (t.show_when?.state || ''))}" placeholder="z.B. on, running"></label>
-            <label class="f-lbl" style="flex:1;">Nicht zeigen wenn =<input class="f-in" id="te-sw-not" value="${this._esc(Array.isArray(t.show_when?.state_not) ? t.show_when.state_not.join(', ') : (t.show_when?.state_not || ''))}" placeholder="z.B. off, idle"></label>
+            <label class="f-lbl" style="flex:1;">Show only when state =<input class="f-in" id="te-sw-state" value="${this._esc(Array.isArray(t.show_when?.state) ? t.show_when.state.join(', ') : (t.show_when?.state || ''))}" placeholder="e.g. on, running"></label>
+            <label class="f-lbl" style="flex:1;">Hide when =<input class="f-in" id="te-sw-not" value="${this._esc(Array.isArray(t.show_when?.state_not) ? t.show_when.state_not.join(', ') : (t.show_when?.state_not || ''))}" placeholder="e.g. off, idle"></label>
           </div>
           <div class="f-row">
-            <label class="f-lbl" style="width:130px;">Klick-Aktion
+            <label class="f-lbl" style="width:130px;">Tap action
               <select class="f-in" id="te-act">
                 <option value="popup" ${!t.force_navigate && t.tap_action?.action !== 'toggle' && t.tap_action?.action !== 'more-info' ? 'selected' : ''}>Apple Popup</option>
-                <option value="toggle" ${t.tap_action?.action === 'toggle' ? 'selected' : ''}>Umschalten</option>
+                <option value="toggle" ${t.tap_action?.action === 'toggle' ? 'selected' : ''}>Toggle</option>
                 <option value="more-info" ${t.tap_action?.action === 'more-info' ? 'selected' : ''}>HA Details</option>
-                <option value="navigate" ${t.force_navigate ? 'selected' : ''}>Navigieren</option>
+                <option value="navigate" ${t.force_navigate ? 'selected' : ''}>Navigate</option>
               </select>
             </label>
-            <label class="f-lbl" style="flex:1;">Navigationspfad<input class="f-in" id="te-nav" value="${this._esc(t.tap_action?.navigation_path || '')}"></label>
+            <label class="f-lbl" style="flex:1;">Navigation path<input class="f-in" id="te-nav" value="${this._esc(t.tap_action?.navigation_path || '')}"></label>
           </div>
           <div class="btn-row" style="margin-top:8px;">
-            <button class="pill-action on" data-save-tile="1">Speichern</button>
-            ${!isNew ? `<button class="pill-action" style="color:#ff453a;" data-del-tile="1">Löschen</button>` : ''}
+            <button class="pill-action on" data-save-tile="1">Save</button>
+            ${!isNew ? `<button class="pill-action" style="color:#ff453a;" data-del-tile="1">Delete</button>` : ''}
           </div>
         </div>
       </div>`;
@@ -1401,7 +1401,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           const valStr = typeof a[k] === 'object' && a[k] !== null ? 'obj' : String(a[k] ?? '');
           return `<button type="button" class="mini-chip ${selected.has(k) ? 'on' : ''}" data-pick-attr="${this._esc(k)}" title="${this._esc(valStr)}">${this._esc(k)}</button>`;
         }).join('')
-        : '<span class="sub-lbl">Keine Attribute vorhanden</span>';
+        : '<span class="sub-lbl">No attributes available</span>';
 
       chipsBox.querySelectorAll('[data-pick-attr]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -1417,11 +1417,11 @@ Object.assign(AppleHomeGridCard.prototype, {
 
     renderAttrChips(t.entity || '');
     this._mountEntityPicker(modal.querySelector('[data-te-ep="entity"]'), {
-      value: t.entity || '', label: 'Entität',
+      value: t.entity || '', label: 'Entity',
       onChange: v => { modal.querySelector('#te-entity').value = v; renderAttrChips(v); }
     });
     this._mountEntityPicker(modal.querySelector('[data-te-ep="cam"]'), {
-      value: t.camera_entity || '', label: 'Kamera', domains: ['camera'],
+      value: t.camera_entity || '', label: 'Camera', domains: ['camera'],
       onChange: v => { modal.querySelector('#te-cam').value = v; }
     });
     this._mountEntityPicker(modal.querySelector('[data-te-ep="rem"]'), {
@@ -1429,7 +1429,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       onChange: v => { modal.querySelector('#te-rem').value = v; }
     });
     this._mountEntityPicker(modal.querySelector('[data-te-ep="sched"]'), {
-      value: t.scheduler_entity || '', label: 'Scheduler-Entity (optional)',
+      value: t.scheduler_entity || '', label: 'Scheduler entity (optional)',
       onChange: v => { modal.querySelector('#te-sched-ent').value = v; }
     });
 
@@ -1441,7 +1441,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           const ip = document.createElement('ha-icon-picker');
           ip.hass = this._hass;
           ip.value = t.icon || '';
-          ip.placeholder = 'Auto (HA Standard)';
+          ip.placeholder = 'Auto (HA default)';
           ip.addEventListener('value-changed', ev => { ev.stopPropagation(); modal.querySelector('#te-icon').value = ev.detail?.value || ''; });
           ipHost.appendChild(ip);
         } else {
@@ -1469,7 +1469,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const act = modal.querySelector('#te-act').value, nav = modal.querySelector('#te-nav').value.trim();
       const updated = {
         ...t,
-        name: modal.querySelector('#te-name').value.trim() || 'Kachel',
+        name: modal.querySelector('#te-name').value.trim() || 'Tile',
         room: modal.querySelector('#te-room').value.trim() || undefined,
         entity: modal.querySelector('#te-entity').value.trim() || undefined,
         attribute: modal.querySelector('#te-attr').value.trim() || undefined,
@@ -1626,7 +1626,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       volume = {
         kind: 'volume',
         entity: mediaEntity,
-        name: 'Lautstärke',
+        name: 'Volume',
         icon: mpState.attributes?.is_volume_muted ? 'mdi:volume-off' : 'mdi:volume-high',
         min: 0, max: 100, step: 1, val: vol, unit: '%'
       };
@@ -1719,8 +1719,8 @@ Object.assign(AppleHomeGridCard.prototype, {
             <span>${this._esc(s.name)}</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
-            <span data-rem-sl-lbl="${this._esc(s.entity)}">${s.val === 0 && s.kind === 'light' ? 'Aus' : `${s.val}${s.unit}`}</span>
-            ${s.removable ? `<button class="tab-mini" data-rem-del-sl="${this._esc(volKey)}|${this._esc(s.entity)}" title="Entfernen">✕</button>` : ''}
+            <span data-rem-sl-lbl="${this._esc(s.entity)}">${s.val === 0 && s.kind === 'light' ? 'Off' : `${s.val}${s.unit}`}</span>
+            ${s.removable ? `<button class="tab-mini" data-rem-del-sl="${this._esc(volKey)}|${this._esc(s.entity)}" title="Remove">✕</button>` : ''}
           </div>
         </div>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.val}"
@@ -1733,11 +1733,11 @@ Object.assign(AppleHomeGridCard.prototype, {
         <div class="rem-sl-top">
           <div class="rem-sl-lbl">
             <ha-icon icon="${isMuted ? 'mdi:volume-off' : 'mdi:volume-high'}" style="--mdc-icon-size:16px;opacity:0.8;"></ha-icon>
-            <span>Lautstärke</span>
+            <span>Volume</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             ${volMode === 'slider' && volume ? `<span data-rem-sl-lbl="${this._esc(volume.entity)}">${volume.val}%</span>` : ''}
-            ${hasVolSlider ? `<button class="theme-pill" style="padding:2px 8px;font-size:11px;" data-rem-vol-mode="${this._esc(volKey)}" title="Zwischen Regler & Tasten wechseln">${volMode === 'slider' ? '− / +' : 'Regler'}</button>` : ''}
+            ${hasVolSlider ? `<button class="theme-pill" style="padding:2px 8px;font-size:11px;" data-rem-vol-mode="${this._esc(volKey)}" title="Switch between slider & buttons">${volMode === 'slider' ? '− / +' : 'Slider'}</button>` : ''}
           </div>
         </div>
         ${volMode === 'slider' && volume ? `
@@ -1756,7 +1756,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     const roomLightsHtml = roomLights.length ? `
       <details class="vac-details">
         <summary>
-          <span>Raumlichter (${roomLights.length})</span>
+          <span>${this._t('Room lights ({count})', { count: roomLights.length })}</span>
           <ha-icon icon="mdi:chevron-down" style="--mdc-icon-size:16px;opacity:0.7;"></ha-icon>
         </summary>
         <div class="rem-sliders" style="margin-top:8px;">
@@ -1767,25 +1767,25 @@ Object.assign(AppleHomeGridCard.prototype, {
     return `
       <div class="rem-shell" data-native-remote="1" data-remote-entity="${this._esc(remoteEntity || '')}" data-media-entity="${this._esc(mediaEntity || '')}">
         <div class="rem-top-row">
-          ${powerTarget ? `<button class="circle-btn" data-toggle-eid="${this._esc(powerTarget)}" title="Ein/Aus"><ha-icon icon="mdi:power" style="--mdc-icon-size:19px;"></ha-icon></button>` : '<div></div>'}
+          ${powerTarget ? `<button class="circle-btn" data-toggle-eid="${this._esc(powerTarget)}" title="On/Off"><ha-icon icon="mdi:power" style="--mdc-icon-size:19px;"></ha-icon></button>` : '<div></div>'}
           <div style="display:flex;align-items:center;gap:6px;">
-            <div class="sub-lbl">${remoteEntity ? (padMode === 'dpad' ? 'Steuerkreuz' : 'Wischen = Nav · Tippen = OK') : 'Medien & Raumsteuerung'}</div>
-            ${remoteEntity ? `<button class="theme-pill" style="padding:2px 8px;font-size:11px;" data-rem-pad-mode="${this._esc(volKey)}" title="Zwischen Touchpad & Steuerkreuz wechseln">${padMode === 'dpad' ? 'Touchpad' : 'D-Pad'}</button>` : ''}
+            <div class="sub-lbl">${remoteEntity ? (padMode === 'dpad' ? 'Steuerkreuz' : 'Swipe = Nav · Tap = OK') : 'Media & room controls'}</div>
+            ${remoteEntity ? `<button class="theme-pill" style="padding:2px 8px;font-size:11px;" data-rem-pad-mode="${this._esc(volKey)}" title="Switch between touchpad & D-pad">${padMode === 'dpad' ? 'Touchpad' : 'D-Pad'}</button>` : ''}
           </div>
-          ${mpState ? `<button class="circle-btn ${isMuted ? 'on' : ''}" data-rem-mute="${this._esc(mediaEntity)}" title="Stumm"><ha-icon icon="${isMuted ? 'mdi:volume-off' : 'mdi:volume-high'}" style="--mdc-icon-size:18px;"></ha-icon></button>` : (remoteEntity ? `<button class="circle-btn" data-rem="${this._esc(cmds.mute)}" title="Stumm"><ha-icon icon="mdi:volume-off" style="--mdc-icon-size:18px;"></ha-icon></button>` : '<div></div>')}
+          ${mpState ? `<button class="circle-btn ${isMuted ? 'on' : ''}" data-rem-mute="${this._esc(mediaEntity)}" title="Mute"><ha-icon icon="${isMuted ? 'mdi:volume-off' : 'mdi:volume-high'}" style="--mdc-icon-size:18px;"></ha-icon></button>` : (remoteEntity ? `<button class="circle-btn" data-rem="${this._esc(cmds.mute)}" title="Mute"><ha-icon icon="mdi:volume-off" style="--mdc-icon-size:18px;"></ha-icon></button>` : '<div></div>')}
         </div>
 
         ${remoteEntity ? `
           ${padMode === 'dpad' ? `
             <div class="rem-dpad">
               <div></div>
-              <button class="rem-key" data-rem="${this._esc(cmds.up)}" title="Hoch"><ha-icon icon="mdi:chevron-up" style="--mdc-icon-size:24px;"></ha-icon></button>
+              <button class="rem-key" data-rem="${this._esc(cmds.up)}" title="Up"><ha-icon icon="mdi:chevron-up" style="--mdc-icon-size:24px;"></ha-icon></button>
               <div></div>
-              <button class="rem-key" data-rem="${this._esc(cmds.left)}" title="Links"><ha-icon icon="mdi:chevron-left" style="--mdc-icon-size:24px;"></ha-icon></button>
+              <button class="rem-key" data-rem="${this._esc(cmds.left)}" title="Left"><ha-icon icon="mdi:chevron-left" style="--mdc-icon-size:24px;"></ha-icon></button>
               <button class="rem-key ok" data-rem="${this._esc(cmds.select)}" title="OK">OK</button>
-              <button class="rem-key" data-rem="${this._esc(cmds.right)}" title="Rechts"><ha-icon icon="mdi:chevron-right" style="--mdc-icon-size:24px;"></ha-icon></button>
+              <button class="rem-key" data-rem="${this._esc(cmds.right)}" title="Right"><ha-icon icon="mdi:chevron-right" style="--mdc-icon-size:24px;"></ha-icon></button>
               <div></div>
-              <button class="rem-key" data-rem="${this._esc(cmds.down)}" title="Runter"><ha-icon icon="mdi:chevron-down" style="--mdc-icon-size:24px;"></ha-icon></button>
+              <button class="rem-key" data-rem="${this._esc(cmds.down)}" title="Down"><ha-icon icon="mdi:chevron-down" style="--mdc-icon-size:24px;"></ha-icon></button>
               <div></div>
             </div>
           ` : `
@@ -1798,9 +1798,9 @@ Object.assign(AppleHomeGridCard.prototype, {
             </div>
           `}
           <div class="rem-nav-row">
-            <button class="rem-key" data-rem="${this._esc(cmds.back)}" title="Zurück"><ha-icon icon="mdi:arrow-left" style="--mdc-icon-size:18px;"></ha-icon></button>
+            <button class="rem-key" data-rem="${this._esc(cmds.back)}" title="Back"><ha-icon icon="mdi:arrow-left" style="--mdc-icon-size:18px;"></ha-icon></button>
             <button class="rem-key" data-rem="${this._esc(cmds.home)}" title="Home"><ha-icon icon="mdi:home-outline" style="--mdc-icon-size:18px;"></ha-icon></button>
-            <button class="rem-key" data-rem="${this._esc(cmds.menu)}" title="Menü"><ha-icon icon="mdi:menu" style="--mdc-icon-size:18px;"></ha-icon></button>
+            <button class="rem-key" data-rem="${this._esc(cmds.menu)}" title="Menu"><ha-icon icon="mdi:menu" style="--mdc-icon-size:18px;"></ha-icon></button>
             ${mpState
           ? `<button class="rem-key" data-mp="media_play_pause" title="Play/Pause"><ha-icon icon="${isPlaying ? 'mdi:pause' : 'mdi:play'}" style="--mdc-icon-size:19px;"></ha-icon></button>`
           : `<button class="rem-key" data-rem="${this._esc(cmds.select)}" title="OK">OK</button>`}
@@ -1809,7 +1809,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         ${volHtml}
         ${customHtml}
         <div data-rem-add-wrap="${this._esc(volKey)}">
-          <button type="button" class="theme-pill" style="width:100%;" data-rem-add-sl="${this._esc(volKey)}">+ Slider hinzufügen (Helligkeit / Gerät)</button>
+          <button type="button" class="theme-pill" style="width:100%;" data-rem-add-sl="${this._esc(volKey)}">+ Add slider (brightness / device)</button>
           <div data-rem-add-picker="1" style="display:none;margin-top:6px;"></div>
         </div>
         ${roomLightsHtml}
@@ -1866,7 +1866,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       if (open && !box.dataset.mounted) {
         box.dataset.mounted = '1';
         this._mountEntityPicker(box, {
-          label: 'Licht / Regler wählen',
+          label: 'Choose light / control',
           domains: ['light', 'number', 'input_number', 'fan', 'cover', 'media_player'],
           onChange: eid => {
             if (!eid) return;
@@ -1957,7 +1957,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       sl.addEventListener('input', () => {
         const v = Number(sl.value);
         sl.style.setProperty('--val', `${((v - min) / Math.max(1, max - min)) * 100}%`);
-        if (lbl) lbl.textContent = (v === 0 && kind === 'light') ? 'Aus' : `${v}${unit}`;
+        if (lbl) lbl.textContent = (v === 0 && kind === 'light') ? 'Off' : `${v}${unit}`;
       });
       sl.addEventListener('change', () => {
         const v = Number(sl.value);
@@ -1993,30 +1993,30 @@ Object.assign(AppleHomeGridCard.prototype, {
         const idAttr = as.attributes?.id;
         const last = as.attributes?.last_triggered
           ? new Date(as.attributes.last_triggered).toLocaleString(this._i18nLocale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-          : 'Nie';
+          : 'Never';
         return `
               <div class="modal-row" style="width:100%;box-sizing:border-box;">
                 <div class="modal-row-top" style="justify-content:space-between;gap:8px;">
                   <div style="min-width:0;">
                     <div class="modal-row-name">${this._esc(as.attributes?.friendly_name || aid)}</div>
-                    <div class="modal-row-sub">Zuletzt: ${last}</div>
+                    <div class="modal-row-sub">${this._t('Last: {value}', { value: last })}</div>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
-                    <button class="q-btn" data-auto-run="${aid}" title="Ausführen">▶</button>
-                    ${idAttr ? `<button class="q-btn" data-auto-ed="${idAttr}" title="In HA bearbeiten">⚙️</button>` : ''}
+                    <button class="q-btn" data-auto-run="${aid}" title="Run">▶</button>
+                    ${idAttr ? `<button class="q-btn" data-auto-ed="${idAttr}" title="Edit in HA">⚙️</button>` : ''}
                     <input type="checkbox" class="ios-chk" data-modal-auto="${aid}" ${as.state === 'on' ? 'checked' : ''}>
                   </div>
                 </div>
               </div>`;
-      }).join('') : `<div class="sub-lbl" style="text-align:center;padding:16px 0;">Keine Automatisierungen verknüpft.</div>`}
+      }).join('') : `<div class="sub-lbl" style="text-align:center;padding:16px 0;">No automations linked.</div>`}
           <div class="btn-row" style="margin-top:6px;">
-            <button class="pill-action" data-auto-new="1">+ Neue Automation</button>
+            <button class="pill-action" data-auto-new="1">+ New automation</button>
           </div>
         </div>`;
     } else if (this._modalTab === 'scheduler' && schedEntity) {
       body = `<div class="sched-mount" data-modal-sched="${this._esc(schedEntity)}"></div>`;
     } else if (this._modalTab === 'logbook' && tile.entity) {
-      body = `<div class="log-list" data-modal-log="${this._esc(tile.entity)}"><div class="sub-lbl">Lade Verlauf…</div></div>`;
+      body = `<div class="log-list" data-modal-log="${this._esc(tile.entity)}"><div class="sub-lbl">Loading history…</div></div>`;
     } else if (this._modalTab === 'notify' && tile.entity) {
       body = `<div data-modal-notify="${this._esc(tile.entity)}" style="width:100%;"></div>`;
     } else if (Array.isArray(tile.entities)) {
@@ -2024,21 +2024,21 @@ Object.assign(AppleHomeGridCard.prototype, {
       const gb = this._getGroupBrightnessInfo(tile.entities);
       body = `
         <div class="btn-row" style="margin-bottom:14px;">
-          <button class="pill-action ${anyOn ? 'on' : ''}" data-group-toggle="1">${anyOn ? 'Alle ausschalten' : 'Alle einschalten'}</button>
-          <button class="pill-action" data-save-group-scene="1">✨ Als Szene</button>
+          <button class="pill-action ${anyOn ? 'on' : ''}" data-group-toggle="1">${anyOn ? 'Turn all off' : 'Turn all on'}</button>
+          <button class="pill-action" data-save-group-scene="1">✨ As scene</button>
         </div>
         ${gb.lights.length ? `
           <div class="modal-row" style="margin-bottom:12px;">
             <div class="modal-row-top" style="justify-content:space-between;">
-              <div class="modal-row-name">Helligkeit (Ø)</div>
+              <div class="modal-row-name">Brightness (avg)</div>
               <div style="display:flex;align-items:center;gap:8px;">
-                <div class="modal-row-sub" data-group-bri-lbl="1">${gb.avg > 0 ? gb.avg + '%' : 'Aus'}</div>
+                <div class="modal-row-sub" data-group-bri-lbl="1">${gb.avg > 0 ? gb.avg + '%' : 'Off'}</div>
                 ${gb.lights.some(e => {
         const st = this._hass.states[e];
         const members = Array.isArray(st?.attributes?.entity_id) ? st.attributes.entity_id : [e];
         return members.some(m => (this._hass.states[m]?.attributes?.supported_color_modes || []).some(cm => ['rgb', 'rgbw', 'rgbww', 'hs', 'xy', 'color_temp'].includes(cm)));
       })
-            ? `<button type="button" class="apple-color-btn" data-group-cw-btn="1" title="Alle Lampen im Farbkreis"></button>` : ''}
+            ? `<button type="button" class="apple-color-btn" data-group-cw-btn="1" title="All lights in color wheel"></button>` : ''}
               </div>
             </div>
             <input type="range" min="0" max="100" value="${gb.avg}" class="apple-slider" data-group-bri="1">
@@ -2072,8 +2072,8 @@ Object.assign(AppleHomeGridCard.prototype, {
               <div class="modal-row">
                 <div class="modal-row-top">
                   <button class="modal-dot ${isOn ? 'on' : ''}" data-toggle-eid="${eid}"><ha-icon icon="${isL ? 'mdi:lightbulb' : 'mdi:power'}" style="--mdc-icon-size:18px;"></ha-icon></button>
-                  <div style="flex:1;min-width:0;"><div class="modal-row-name">${this._esc(s?.attributes?.friendly_name || eid)}</div><div class="modal-row-sub" data-sub-eid="${eid}">${isOn ? (isL ? bri + '%' : 'An') : 'Aus'}</div></div>
-                  ${hasRgb ? `<button class="apple-color-btn" data-open-color="${eid}" data-has-rgb="1" data-has-ct="${hasCt ? 1 : 0}" title="Farbe"></button>` : ''}
+                  <div style="flex:1;min-width:0;"><div class="modal-row-name">${this._esc(s?.attributes?.friendly_name || eid)}</div><div class="modal-row-sub" data-sub-eid="${eid}">${isOn ? (isL ? bri + '%' : 'On') : 'Off'}</div></div>
+                  ${hasRgb ? `<button class="apple-color-btn" data-open-color="${eid}" data-has-rgb="1" data-has-ct="${hasCt ? 1 : 0}" title="Color"></button>` : ''}
                 </div>
                 ${isL ? `<input type="range" min="0" max="100" value="${bri}" class="apple-slider" data-bri-eid="${eid}">` : ''}
                 ${hasCt ? `<input type="range" min="${s?.attributes?.min_color_temp_kelvin || 2200}" max="${s?.attributes?.max_color_temp_kelvin || 6500}" value="${s?.attributes?.color_temp_kelvin || 3200}" class="ct-slider" data-ct-eid="${eid}">` : ''}
@@ -2092,16 +2092,16 @@ Object.assign(AppleHomeGridCard.prototype, {
       );
       body = `
         <div class="center-col">
-          <div class="big-val" data-sub-eid="${tile.entity}">${isOn ? bri + '%' : 'Aus'}</div>
+          <div class="big-val" data-sub-eid="${tile.entity}">${isOn ? bri + '%' : 'Off'}</div>
           <div class="v-slider-wrap" data-vslider-eid="${tile.entity}"><div class="v-slider-fill" style="height:${bri}%"></div><ha-icon icon="mdi:brightness-6" class="v-slider-ico"></ha-icon></div>
           ${alSw ? `<button class="pill-action ${alSw.state === 'on' ? 'on' : ''}" data-toggle-eid="${this._esc(alSw.entity_id)}">☀️ Adaptive Lighting</button>` : ''}
-          ${hasCt ? `<div class="sub-lbl">Farbtemperatur</div><input type="range" min="${st.attributes.min_color_temp_kelvin || 2200}" max="${st.attributes.max_color_temp_kelvin || 6500}" value="${st.attributes.color_temp_kelvin || 3200}" class="ct-slider" data-ct-eid="${tile.entity}">` : ''}
-          ${hasRgb ? `<div class="swatches">${presets.map(c => `<button class="swatch" style="background:${c}" data-preset-rgb="${c}" data-eid="${tile.entity}"></button>`).join('')}<button class="apple-color-btn" data-open-color="${tile.entity}" data-has-rgb="1" data-has-ct="${hasCt ? 1 : 0}" title="Farbe"></button></div>` : ''}
+          ${hasCt ? `<div class="sub-lbl">Color temperature</div><input type="range" min="${st.attributes.min_color_temp_kelvin || 2200}" max="${st.attributes.max_color_temp_kelvin || 6500}" value="${st.attributes.color_temp_kelvin || 3200}" class="ct-slider" data-ct-eid="${tile.entity}">` : ''}
+          ${hasRgb ? `<div class="swatches">${presets.map(c => `<button class="swatch" style="background:${c}" data-preset-rgb="${c}" data-eid="${tile.entity}"></button>`).join('')}<button class="apple-color-btn" data-open-color="${tile.entity}" data-has-rgb="1" data-has-ct="${hasCt ? 1 : 0}" title="Color"></button></div>` : ''}
         </div>`;
     } else if (domain === 'climate' && st) {
       const cur = st.attributes.current_temperature, target = Number(st.attributes.temperature ?? 20);
       const minT = Number(st.attributes.min_temp ?? 5), maxT = Number(st.attributes.max_temp ?? 30), modes = st.attributes.hvac_modes || ['heat', 'off'];
-      const climatePresetDefs = [{ id: 'away', label: 'Abwesend' }, { id: 'day', label: 'Tag' }, { id: 'night', label: 'Nacht' }];
+      const climatePresetDefs = [{ id: 'away', label: 'Away' }, { id: 'day', label: 'Day' }, { id: 'night', label: 'Night' }];
       const savedClimatePresets = this._userPrefs?.climatePresets?.[tile.entity] || {};
       const presetCount = climatePresetDefs.filter(p => {
         const raw = savedClimatePresets[p.id];
@@ -2123,7 +2123,7 @@ Object.assign(AppleHomeGridCard.prototype, {
             <div class="dial-center">
               <div class="sub-lbl" data-climate-sub="1">${st.attributes.hvac_action || st.state}</div>
               <div class="big-val" data-climate-target="1">${target.toFixed(1)}°</div>
-              <div class="sub-lbl">Aktuell ${cur ?? '–'} °C</div>
+              <div class="sub-lbl">${this._t('Current {value} °C', { value: cur ?? '–' })}</div>
             </div>
           </div>
           <div class="btn-row" style="margin-top:2px;">
@@ -2131,7 +2131,7 @@ Object.assign(AppleHomeGridCard.prototype, {
             <button class="circle-btn" data-temp-delta="0.5">+</button>
           </div>
           <div class="btn-row" style="margin-top:6px;">
-            ${modes.map(m => `<button class="pill-action ${st.state === m ? 'on' : ''}" data-hvac-mode="${m}">${m === 'heat' ? 'Heizen' : (m === 'off' ? 'Aus' : m)}</button>`).join('')}
+            ${modes.map(m => `<button class="pill-action ${st.state === m ? 'on' : ''}" data-hvac-mode="${m}">${m === 'heat' ? 'Heat' : (m === 'off' ? 'Off' : m)}</button>`).join('')}
             <button class="pill-action" data-toggle-cpresets="1">Presets${presetCount ? ` (${presetCount})` : ''} ▾</button>
           </div>
           <div class="form-grid" data-cpresets-box="1" style="display:none;width:100%;margin-top:8px;padding:10px;border-radius:14px;background:rgba(128,128,128,0.14);box-sizing:border-box;">
@@ -2140,10 +2140,10 @@ Object.assign(AppleHomeGridCard.prototype, {
         const value = raw === undefined || raw === null || raw === '' || !Number.isFinite(Number(raw)) ? '' : Number(raw);
         return `<div class="f-row" style="align-items:end;">
                 <label class="f-lbl" style="flex:1;">${p.label} · °C<input class="f-in" type="number" min="${minT}" max="${maxT}" step="0.5" value="${value}" data-climate-preset-value="${p.id}"></label>
-                <button class="pill-action" data-climate-preset="${p.id}" ${value === '' ? 'disabled' : ''}>Setzen</button>
+                <button class="pill-action" data-climate-preset="${p.id}" ${value === '' ? 'disabled' : ''}>Set</button>
               </div>`;
       }).join('')}
-            <button class="pill-action on" data-save-climate-presets="1">Presets speichern</button>
+            <button class="pill-action on" data-save-climate-presets="1">Save presets</button>
           </div>
           <div class="hist-wrap" data-modal-hist="${this._esc(tile.entity)}" data-hist-attr="current_temperature" style="width:100%;margin-top:8px;"></div>
         </div>`;
@@ -2155,7 +2155,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const sources = a.source_list || [];
       const fresh = this._hasFreshMedia(st, tile);
       const pic = fresh ? (a.entity_picture_local || a.entity_picture || '') : '';
-      const title = fresh ? (a.media_title || a.app_name || st.state) : (st.state === 'on' ? (a.app_name || a.source || 'An') : st.state);
+      const title = fresh ? (a.media_title || a.app_name || st.state) : (st.state === 'on' ? (a.app_name || a.source || 'On') : st.state);
       const artist = fresh ? [a.media_artist, a.media_album_name].filter(Boolean).join(' · ') : '';
       const feat = Number(a.supported_features || 0);
       const canSeek = (feat & 2) !== 0, canShuffle = (feat & 32768) !== 0, canRepeat = (feat & 262144) !== 0;
@@ -2174,11 +2174,11 @@ Object.assign(AppleHomeGridCard.prototype, {
             <div class="mp-times"><span data-mp-pos="1">${fmtT(pos)}</span><span data-mp-dur="1">${fmtT(dur)}</span></div>
           </div>
           <div class="btn-row" style="margin:4px 0;">
-            ${canShuffle ? `<button class="circle-btn ${a.shuffle ? 'on' : ''}" data-mp-shuffle="1" title="Zufällig"><ha-icon icon="mdi:shuffle" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
-            <button class="circle-btn" data-mp="media_previous_track" title="Zurück"><ha-icon icon="mdi:skip-previous" style="--mdc-icon-size:20px;"></ha-icon></button>
-            <button class="circle-btn on" data-mp="media_play_pause" data-mp-pp="1" title="${isPlaying ? 'Pause' : 'Abspielen'}"><ha-icon icon="${isPlaying ? 'mdi:pause' : 'mdi:play'}" style="--mdc-icon-size:22px;"></ha-icon></button>
-            <button class="circle-btn" data-mp="media_next_track" title="Weiter"><ha-icon icon="mdi:skip-next" style="--mdc-icon-size:20px;"></ha-icon></button>
-            ${canRepeat ? `<button class="circle-btn ${repMode !== 'off' ? 'on' : ''}" data-mp-repeat="1" title="Wiederholen"><ha-icon icon="${repMode === 'one' ? 'mdi:repeat-once' : 'mdi:repeat'}" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
+            ${canShuffle ? `<button class="circle-btn ${a.shuffle ? 'on' : ''}" data-mp-shuffle="1" title="Shuffle"><ha-icon icon="mdi:shuffle" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
+            <button class="circle-btn" data-mp="media_previous_track" title="Back"><ha-icon icon="mdi:skip-previous" style="--mdc-icon-size:20px;"></ha-icon></button>
+            <button class="circle-btn on" data-mp="media_play_pause" data-mp-pp="1" title="${isPlaying ? 'Pause' : 'Play'}"><ha-icon icon="${isPlaying ? 'mdi:pause' : 'mdi:play'}" style="--mdc-icon-size:22px;"></ha-icon></button>
+            <button class="circle-btn" data-mp="media_next_track" title="Next"><ha-icon icon="mdi:skip-next" style="--mdc-icon-size:20px;"></ha-icon></button>
+            ${canRepeat ? `<button class="circle-btn ${repMode !== 'off' ? 'on' : ''}" data-mp-repeat="1" title="Repeat"><ha-icon icon="${repMode === 'one' ? 'mdi:repeat-once' : 'mdi:repeat'}" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
           </div>
           ${sources.length ? `<select class="f-in" data-source-eid="${tile.entity}">${sources.map(src => `<option value="${this._esc(src)}" ${a.source === src ? 'selected' : ''}>${this._esc(src)}</option>`).join('')}</select>` : ''}
           ${this._renderNativeRemote(tile, remoteEntity, tile.entity)}
@@ -2191,19 +2191,19 @@ Object.assign(AppleHomeGridCard.prototype, {
       const lowCount = v.consumables.filter(c => c.val <= 10).length;
       const metaParts = [];
       if (!v.alertText && v.statusText) metaParts.push(v.statusText);
-      if (v.bat !== undefined) metaParts.push(`Akku ${v.bat}%`);
+      if (v.bat !== undefined) metaParts.push(this._t('Battery {value}%', { value: v.bat }));
 
       body = `
         <div class="center-col" style="width:100%;">
           ${v.alertText ? `<div class="vac-alert">⚠️ ${this._esc(v.alertText)}</div>` : ''}
           ${cam ? `
             <div class="map-zoom-wrap" data-zoom-wrap="1" data-zoom-title="${this._esc(tile.name)}">
-              <img src="${cam}" alt="Karte">
+              <img src="${cam}" alt="Map">
               <div class="map-zoom-ctrls">
                 <button class="map-zbtn" data-z="in">+</button>
                 <button class="map-zbtn" data-z="out">−</button>
                 <button class="map-zbtn" data-z="reset">1:1</button>
-                <button class="map-zbtn" data-z="full" title="Vollbild">⛶</button>
+                <button class="map-zbtn" data-z="full" title="Fullscreen">⛶</button>
               </div>
             </div>` : ''}
           ${metaParts.length ? `<div class="sub-lbl">${this._esc(metaParts.join(' · '))}</div>` : ''}
@@ -2211,24 +2211,24 @@ Object.assign(AppleHomeGridCard.prototype, {
           <div class="vac-actions">
             <div class="vac-act-wrap"><button class="circle-btn on" data-vac="start" title="Start"><ha-icon icon="mdi:play"></ha-icon></button><span>Start</span></div>
             <div class="vac-act-wrap"><button class="circle-btn" data-vac="pause" title="Pause"><ha-icon icon="mdi:pause"></ha-icon></button><span>Pause</span></div>
-            <div class="vac-act-wrap"><button class="circle-btn" data-vac="return_to_base" title="Station"><ha-icon icon="mdi:home-import-outline"></ha-icon></button><span>Station</span></div>
-            <div class="vac-act-wrap"><button class="circle-btn" data-vac="locate" title="Finden"><ha-icon icon="mdi:map-marker-radius"></ha-icon></button><span>Finden</span></div>
+            <div class="vac-act-wrap"><button class="circle-btn" data-vac="return_to_base" title="Docked"><ha-icon icon="mdi:home-import-outline"></ha-icon></button><span>Docked</span></div>
+            <div class="vac-act-wrap"><button class="circle-btn" data-vac="locate" title="Locate"><ha-icon icon="mdi:map-marker-radius"></ha-icon></button><span>Locate</span></div>
           </div>
 
           ${vRooms.length ? `
-            <div class="vac-section-lbl">Raumreinigung</div>
+            <div class="vac-section-lbl">Room cleaning</div>
             <div class="vac-rooms" style="justify-content:flex-start;margin-top:0;">
               ${vRooms.map(r => `<button class="vac-room-btn" data-vac-seg="${r.id}">${this._esc(r.name)}</button>`).join('')}
             </div>
-            <button class="pill-action on" data-vac-clean-sel="1" style="display:none;width:100%;">Auswahl saugen</button>
+            <button class="pill-action on" data-vac-clean-sel="1" style="display:none;width:100%;">Vacuum selection</button>
           ` : ''}
 
           ${v.consumables.length ? `
             <details class="vac-details">
               <summary>
-                <span>Wartung & Zubehör</span>
+                <span>Maintenance & accessories</span>
                 <span style="display:flex;align-items:center;gap:6px;">
-                  ${lowCount ? `<span class="vac-warn-badge">${lowCount} prüfen</span>` : ''}
+                  ${lowCount ? `<span class="vac-warn-badge">${this._t('{count} check', { count: lowCount })}</span>` : ''}
                   <ha-icon icon="mdi:chevron-down" style="--mdc-icon-size:16px;opacity:0.7;"></ha-icon>
                 </span>
               </summary>
@@ -2237,7 +2237,7 @@ Object.assign(AppleHomeGridCard.prototype, {
                   <div class="cons-item">
                     <div class="cons-top">
                       <span>${c.label}: <b>${c.val}%</b></span>
-                      <button class="tab-mini" data-reset-cons="${c.key}" title="Zurücksetzen">↻</button>
+                      <button class="tab-mini" data-reset-cons="${c.key}" title="Reset">↻</button>
                     </div>
                     <div class="cons-bar"><div class="cons-fill ${c.val <= 10 ? 'crit' : (c.val <= 25 ? 'warn' : '')}" style="width:${Math.min(100, c.val)}%"></div></div>
                   </div>`).join('')}
@@ -2247,13 +2247,13 @@ Object.assign(AppleHomeGridCard.prototype, {
         </div>`;
     } else if (domain === 'lawn_mower' && st) {
       const bat = tile.battery_entity ? this._hass.states[tile.battery_entity]?.state : null;
-      body = `<div class="center-col"><div class="big-val">${st.state}</div>${bat ? `<div class="sub-lbl">Akku: ${bat}%</div>` : ''}<div class="btn-row" style="margin-top:12px;"><button class="pill-action on" data-mower="start_mowing">Mähen</button><button class="pill-action" data-mower="pause">Pause</button><button class="pill-action" data-mower="dock">Basis</button></div></div>`;
+      body = `<div class="center-col"><div class="big-val">${st.state}</div>${bat ? `<div class="sub-lbl">${this._t('Battery: {value}%', { value: bat })}</div>` : ''}<div class="btn-row" style="margin-top:12px;"><button class="pill-action on" data-mower="start_mowing">Mow</button><button class="pill-action" data-mower="pause">Pause</button><button class="pill-action" data-mower="dock">Dock</button></div></div>`;
     } else if (domain === 'person' && st) {
       body = `
         <div class="center-col" style="width:100%;">
           <div class="ha-map-host modal-map" data-modal-map="${this._esc(tile.entity)}"></div>
-          <div class="sub-lbl" style="margin:6px 0;">Standort: ${this._esc(st.state)}</div>
-          ${tile.tap_action?.navigation_path ? `<button class="pill-action on" data-go-nav="1">Dashboard öffnen</button>` : ''}
+          <div class="sub-lbl" style="margin:6px 0;">${this._t('Location: {value}', { value: this._esc(st.state) })}</div>
+          ${tile.tap_action?.navigation_path ? `<button class="pill-action on" data-go-nav="1">Open dashboard</button>` : ''}
         </div>`;
     } else if (domain === 'cover' && st) {
       const feat = Number(st.attributes.supported_features || 0);
@@ -2263,37 +2263,37 @@ Object.assign(AppleHomeGridCard.prototype, {
       const tilt = hasTilt ? Math.round(Number(st.attributes.current_tilt_position ?? 0)) : null;
       body = `
         <div class="center-col" style="width:100%;">
-          <div class="big-val" data-cov-pos-lbl="1">${pos != null ? pos + '%' : (st.state === 'open' ? 'Offen' : 'Geschlossen')}</div>
+          <div class="big-val" data-cov-pos-lbl="1">${pos != null ? pos + '%' : (st.state === 'open' ? 'Unlocked' : 'Closed')}</div>
           ${hasPos ? `<div class="v-slider-wrap" data-cov-vslider="${tile.entity}"><div class="v-slider-fill" style="height:${pos}%;background:linear-gradient(180deg,#64d2ff,#0a84ff);"></div><ha-icon icon="mdi:window-shutter" class="v-slider-ico"></ha-icon></div>` : ''}
-          ${hasTilt ? `<div class="sub-lbl">Lamellen (${tilt}%)</div><input type="range" min="0" max="100" value="${tilt}" class="apple-slider" data-cov-tilt="${tile.entity}">` : ''}
+          ${hasTilt ? `<div class="sub-lbl">${this._t('Tilt ({value}%)', { value: tilt })}</div><input type="range" min="0" max="100" value="${tilt}" class="apple-slider" data-cov-tilt="${tile.entity}">` : ''}
           <div class="btn-row">
-            <button class="pill-action ${st.state === 'open' ? 'on' : ''}" data-cov="open_cover">Öffnen</button>
-            <button class="pill-action" data-cov="stop_cover">Stopp</button>
-            <button class="pill-action ${st.state === 'closed' ? 'on' : ''}" data-cov="close_cover">Schließen</button>
+            <button class="pill-action ${st.state === 'open' ? 'on' : ''}" data-cov="open_cover">Open</button>
+            <button class="pill-action" data-cov="stop_cover">Stop</button>
+            <button class="pill-action ${st.state === 'closed' ? 'on' : ''}" data-cov="close_cover">Close</button>
           </div>
-          ${!hasPos ? `<div class="slide-track" data-slide-act="cover:${st.state === 'open' ? 'close_cover' : 'open_cover'}"><span class="slide-track-lbl">${st.state === 'open' ? 'Ziehen zum Schließen' : 'Ziehen zum Öffnen'}</span><div class="slide-knob">→</div></div>` : ''}
+          ${!hasPos ? `<div class="slide-track" data-slide-act="cover:${st.state === 'open' ? 'close_cover' : 'open_cover'}"><span class="slide-track-lbl">${st.state === 'open' ? 'Drag to close' : 'Drag to open'}</span><div class="slide-knob">→</div></div>` : ''}
         </div>`;
     } else if (domain === 'lock' && st) {
       const unlocked = ['unlocked', 'open', 'opening'].includes(st.state);
       const canOpen = (Number(st.attributes.supported_features || 0) & 1) !== 0;
-      const stateLbl = { locked: 'Abgeschlossen', unlocked: 'Offen', open: 'Geöffnet', opening: 'Öffnet…', locking: 'Schließt ab…', unlocking: 'Schließt auf…', jammed: 'Blockiert' }[st.state] || st.state;
+      const stateLbl = { locked: 'Locked', unlocked: 'Unlocked', open: 'Open', opening: 'Opening…', locking: 'Locking…', unlocking: 'Unlocking…', jammed: 'Jammed' }[st.state] || st.state;
       body = `
         <div class="center-col" style="width:100%;">
           <div class="big-val">${this._esc(stateLbl)}</div>
           <div class="slide-track ${unlocked ? 'unlocked' : ''}" data-slide-act="lock:${unlocked ? 'lock' : 'unlock'}">
-            <span class="slide-track-lbl">${unlocked ? 'Ziehen zum Abschließen' : 'Ziehen zum Aufschließen'}</span>
+            <span class="slide-track-lbl">${unlocked ? 'Drag to lock' : 'Drag to unlock'}</span>
             <div class="slide-knob">${unlocked ? '🔒' : '🔓'}</div>
           </div>
           ${canOpen ? `
             <div class="slide-track" data-slide-act="lock:open">
-              <span class="slide-track-lbl">Ziehen zum Öffnen (Falle)</span>
+              <span class="slide-track-lbl">Drag to open (latch)</span>
               <div class="slide-knob" style="background:#0a84ff;color:#fff;">🚪</div>
             </div>` : ''}
         </div>`;
     } else if (domain === 'weather' && st) {
       const tEnt = tile.temp_entity ? this._hass.states[tile.temp_entity] : null;
       const temp = tEnt ? Number(tEnt.state).toFixed(1) : st.attributes.temperature;
-      body = `<div class="center-col"><div class="big-val">${temp ?? '–'} °C</div><div class="sub-lbl">${st.state}</div><div class="stat-grid"><div class="stat-box"><span>Luftfeuchte</span><b>${st.attributes.humidity ?? '–'}%</b></div><div class="stat-box"><span>Wind</span><b>${st.attributes.wind_speed ?? '–'} km/h</b></div><div class="stat-box"><span>Druck</span><b>${st.attributes.pressure ?? '–'} hPa</b></div></div></div>`;
+      body = `<div class="center-col"><div class="big-val">${temp ?? '–'} °C</div><div class="sub-lbl">${st.state}</div><div class="stat-grid"><div class="stat-box"><span>Humidity</span><b>${st.attributes.humidity ?? '–'}%</b></div><div class="stat-box"><span>Wind</span><b>${st.attributes.wind_speed ?? '–'} km/h</b></div><div class="stat-box"><span>Pressure</span><b>${st.attributes.pressure ?? '–'} hPa</b></div></div></div>`;
     } else if (domain === 'fan' && st) {
       const isOn = st.state === 'on';
       const feat = Number(st.attributes.supported_features || 0);
@@ -2303,7 +2303,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const step = Number(st.attributes.percentage_step || 1);
       const presets = hasPreset && Array.isArray(st.attributes.preset_modes) ? st.attributes.preset_modes : [];
       const curPreset = hasPreset ? (st.attributes.preset_mode || '') : '';
-      const valText = !isOn ? 'Aus' : (hasSpeed && pct ? `${pct}%` : (curPreset || 'An'));
+      const valText = !isOn ? 'Off' : (hasSpeed && pct ? `${pct}%` : (curPreset || 'On'));
 
       const devId = this._hass.entities?.[tile.entity]?.device_id;
       const selects = devId ? Object.entries(this._hass.entities || {})
@@ -2315,7 +2315,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           <div class="big-val" data-fan-pct-lbl="1">${this._esc(valText)}</div>
           ${hasSpeed && curPreset ? `<div class="sub-lbl" data-fan-preset-lbl="1">${this._esc(curPreset)}</div>` : ''}
           <div class="btn-row" style="width:100%;margin:8px 0;">
-            <button class="circle-btn ${isOn ? 'on' : ''}" data-toggle-eid="${tile.entity}" title="An/Aus">⏻</button>
+            <button class="circle-btn ${isOn ? 'on' : ''}" data-toggle-eid="${tile.entity}" title="On/Off">⏻</button>
             ${hasSpeed ? `<input type="range" min="0" max="100" step="${step}" value="${pct}" class="apple-slider" style="flex:1;" data-fan-pct="${tile.entity}">` : ''}
           </div>
           ${presets.length ? `
@@ -2340,8 +2340,8 @@ Object.assign(AppleHomeGridCard.prototype, {
         <div class="center-col" style="width:100%;">
           <div class="big-val">${this._esc(res.sub)}</div>
           <div class="btn-row">
-            ${domain === 'switch' ? `<button class="pill-action ${res.active ? 'on' : ''}" data-toggle-eid="${tile.entity}">${res.active ? 'Ausschalten' : 'Einschalten'}</button>` : ''}
-            ${tile.tap_action?.navigation_path ? `<button class="pill-action on" data-go-nav="1">Öffnen</button>` : ''}
+            ${domain === 'switch' ? `<button class="pill-action ${res.active ? 'on' : ''}" data-toggle-eid="${tile.entity}">${res.active ? 'Turn off' : 'Turn on'}</button>` : ''}
+            ${tile.tap_action?.navigation_path ? `<button class="pill-action on" data-go-nav="1">Open</button>` : ''}
           </div>
           ${showHist ? `<div class="hist-wrap" data-modal-hist="${this._esc(tile.entity || '')}" data-hist-attr="${this._esc(tile.attribute || '')}" style="width:100%;margin-top:8px;"></div>` : ''}
         </div>`;
@@ -2349,11 +2349,11 @@ Object.assign(AppleHomeGridCard.prototype, {
 
     const modalTabs = (schedEntity || tile.entity) ? `
       <div class="modal-tabs">
-        <button class="mtab ${this._modalTab === 'control' ? 'active' : ''}" data-mtab="control" title="Steuerung"><ha-icon icon="mdi:tune-variant" style="--mdc-icon-size:18px;"></ha-icon></button>
-        ${schedEntity ? `<button class="mtab ${this._modalTab === 'scheduler' ? 'active' : ''}" data-mtab="scheduler" title="Planer"><ha-icon icon="mdi:chart-timeline-variant" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
-        ${tile.entity ? `<button class="mtab ${this._modalTab === 'logbook' ? 'active' : ''}" data-mtab="logbook" title="Verlauf"><ha-icon icon="mdi:history" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
-        ${tile.entity ? `<button class="mtab ${this._modalTab === 'notify' ? 'active' : ''}" data-mtab="notify" title="Mitteilung"><ha-icon icon="mdi:bell-outline" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
-        <button class="mtab ${this._modalTab === 'auto' ? 'active' : ''}" data-mtab="auto" title="Automatisierungen">
+        <button class="mtab ${this._modalTab === 'control' ? 'active' : ''}" data-mtab="control" title="Controls"><ha-icon icon="mdi:tune-variant" style="--mdc-icon-size:18px;"></ha-icon></button>
+        ${schedEntity ? `<button class="mtab ${this._modalTab === 'scheduler' ? 'active' : ''}" data-mtab="scheduler" title="Scheduler"><ha-icon icon="mdi:chart-timeline-variant" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
+        ${tile.entity ? `<button class="mtab ${this._modalTab === 'logbook' ? 'active' : ''}" data-mtab="logbook" title="History"><ha-icon icon="mdi:history" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
+        ${tile.entity ? `<button class="mtab ${this._modalTab === 'notify' ? 'active' : ''}" data-mtab="notify" title="Notification"><ha-icon icon="mdi:bell-outline" style="--mdc-icon-size:18px;"></ha-icon></button>` : ''}
+        <button class="mtab ${this._modalTab === 'auto' ? 'active' : ''}" data-mtab="auto" title="Automations">
           <ha-icon icon="mdi:lightning-bolt" style="--mdc-icon-size:18px;"></ha-icon>
         </button>
       </div>` : '';
@@ -2393,12 +2393,12 @@ Object.assign(AppleHomeGridCard.prototype, {
         ensureSnap();
         const target = Number(gBriSl.value);
         const lbl = modal.querySelector('[data-group-bri-lbl]');
-        if (lbl) lbl.textContent = target > 0 ? `${target}%` : 'Aus';
+        if (lbl) lbl.textContent = target > 0 ? `${target}%` : 'Off';
         for (const c of this._calcProportionalBrightness(gSnap, gStartAvg, target)) {
           const sl = modal.querySelector(`[data-bri-eid="${c.eid}"]`);
           if (sl) sl.value = c.pct;
           const sub = modal.querySelector(`[data-sub-eid="${c.eid}"]`);
-          if (sub) sub.textContent = c.pct > 0 ? `${c.pct}%` : 'Aus';
+          if (sub) sub.textContent = c.pct > 0 ? `${c.pct}%` : 'Off';
         }
       });
       gBriSl.addEventListener('change', () => {
@@ -2448,7 +2448,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     modal.querySelectorAll('[data-auto-run]').forEach(b => b.addEventListener('click', () => {
       this._haptic('light');
       this._call('automation', 'trigger', { entity_id: b.dataset.autoRun });
-      this._toast('Automation ausgelöst');
+      this._toast('Automation triggered');
     }));
     modal.querySelectorAll('[data-auto-ed]').forEach(b => b.addEventListener('click', () => {
       modal.remove();
@@ -2462,7 +2462,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     modal.querySelector('[data-fan-pct]')?.addEventListener('input', ev => {
       const lbl = modal.querySelector('[data-fan-pct-lbl]');
       const v = Number(ev.target.value);
-      if (lbl) lbl.textContent = v > 0 ? `${v}%` : 'Aus';
+      if (lbl) lbl.textContent = v > 0 ? `${v}%` : 'Off';
     });
     modal.querySelector('[data-fan-pct]')?.addEventListener('change', ev => {
       const v = Number(ev.target.value);
@@ -2497,7 +2497,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (logBox) {
       this._fetchLogbook(logBox.dataset.modalLog).then(items => {
         if (!logBox.isConnected) return;
-        logBox.innerHTML = items.length ? items.slice(0, 20).map(ev => `<div class="log-row"><span><b>${this._esc(ev.state || ev.message || 'Event')}</b></span><span class="sub-lbl">${new Date(ev.when).toLocaleTimeString(this._i18nLocale, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') : '<div class="sub-lbl">Keine Einträge in 24h.</div>';
+        logBox.innerHTML = items.length ? items.slice(0, 20).map(ev => `<div class="log-row"><span><b>${this._esc(ev.state || ev.message || 'Event')}</b></span><span class="sub-lbl">${new Date(ev.when).toLocaleTimeString(this._i18nLocale, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') : '<div class="sub-lbl">No entries in the last 24h.</div>';
       });
     }
 
@@ -2509,7 +2509,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       let lastSend = 0;
       const applyY = (y, commit) => {
         const r = vs.getBoundingClientRect(), pct = Math.max(0, Math.min(100, Math.round((1 - (y - r.top) / r.height) * 100)));
-        fill.style.height = pct + '%'; if (lbl) lbl.textContent = pct > 0 ? pct + '%' : 'Aus';
+        fill.style.height = pct + '%'; if (lbl) lbl.textContent = pct > 0 ? pct + '%' : 'Off';
         const now = Date.now();
         if (commit || now - lastSend >= 120) {
           lastSend = now;
@@ -2598,7 +2598,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       b.classList.toggle('sel', selSegs.has(sid));
       if (cleanSelBtn) {
         cleanSelBtn.style.display = selSegs.size ? 'inline-block' : 'none';
-        cleanSelBtn.textContent = `${selSegs.size} ${selSegs.size === 1 ? 'Raum' : 'Räume'} saugen`;
+        cleanSelBtn.textContent = this._t(selSegs.size === 1 ? 'Vacuum {count} room' : 'Vacuum {count} rooms', { count: selSegs.size });
       }
     }));
     cleanSelBtn?.addEventListener('click', () => {
@@ -2607,9 +2607,9 @@ Object.assign(AppleHomeGridCard.prototype, {
     });
     this._bindZoomableImg(modal.querySelector('[data-zoom-wrap]'));
     modal.querySelectorAll('[data-reset-cons]').forEach(b => b.addEventListener('click', () => {
-      if (!confirm(this._t('Verbrauchsmaterial "{name}" wirklich zurücksetzen?', { name: b.dataset.resetCons }))) return;
+      if (!confirm(this._t('Are you sure you want to reset the {name} consumable?', { name: b.dataset.resetCons }))) return;
       this._call('dreame_vacuum', 'vacuum_reset_consumable', { consumable: b.dataset.resetCons }, { entity_id: tile.entity });
-      this._toast('Zurückgesetzt');
+      this._toast('Reset complete');
     }));
 
     modal.querySelectorAll('[data-bri-eid]').forEach(sl => sl.addEventListener('change', () => { const v = Number(sl.value); v <= 0 ? this._call('light', 'turn_off', { entity_id: sl.dataset.briEid }) : this._call('light', 'turn_on', { entity_id: sl.dataset.briEid, brightness_pct: v }); }));
@@ -2637,7 +2637,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       if (Object.keys(presets).length) this._userPrefs.climatePresets[tile.entity] = presets;
       else delete this._userPrefs.climatePresets[tile.entity];
       this._saveUserSettings();
-      this._toast('Klimapresets gespeichert');
+      this._toast('Climate presets saved');
       this._renderModal();
     });
     modal.querySelectorAll('[data-climate-preset]').forEach(b => b.addEventListener('click', async () => {
@@ -2645,9 +2645,9 @@ Object.assign(AppleHomeGridCard.prototype, {
       if (!Number.isFinite(Number(preset))) return;
       try {
         await this._hass.callService('climate', 'set_temperature', { entity_id: tile.entity, temperature: Number(preset) });
-        this._toast(`${b.closest('.f-row')?.querySelector('label')?.textContent.split(' · ')[0] || 'Preset'} gesetzt: ${Number(preset).toFixed(1)} °C`);
+        this._toast(this._t('{preset} set to {temperature} °C', { preset: b.closest('.f-row')?.querySelector('label')?.textContent.split(' · ')[0] || 'Preset', temperature: Number(preset).toFixed(1) }));
       } catch (err) {
-        this._toast(`Preset konnte nicht gesetzt werden: ${err.message || err}`, true);
+        this._toast(this._t('Could not set preset: {error}', { error: err.message || err }), true);
       }
     }));
     if (this._modalMediaTimer) { clearInterval(this._modalMediaTimer); this._modalMediaTimer = null; }
@@ -2718,7 +2718,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     const st = this._hass.states[entityId];
     const friendly = st?.attributes?.friendly_name || entityId;
     const mainSvc = this._getUserMainDevice();
-    const userName = this._hass.user?.name || 'Nutzer';
+    const userName = this._hass.user?.name || 'User';
     const userPerson = this._getUserPersonEntity();
     const curAttrs = st?.attributes ? Object.keys(st.attributes).sort() : [];
 
@@ -2743,7 +2743,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const stepHdr = `
         <div class="seg-ctrl" style="margin-bottom:12px;">
           <button type="button" class="seg-btn ${state.step === 1 ? 'active' : ''}" data-nw-step="1">1. Auslöser</button>
-          <button type="button" class="seg-btn ${state.step === 2 ? 'active' : ''}" data-nw-step="2">2. Nachricht</button>
+          <button type="button" class="seg-btn ${state.step === 2 ? 'active' : ''}" data-nw-step="2">2. Message</button>
         </div>`;
 
       if (state.step === 1) {
@@ -2752,30 +2752,30 @@ Object.assign(AppleHomeGridCard.prototype, {
           <div class="form-grid">
             <div class="modal-row">
               <div class="modal-row-name">${this._esc(friendly)}</div>
-              <div class="modal-row-sub">📱 Empfänger: notify.${this._esc(mainSvc)}</div>
+              <div class="modal-row-sub">📱 ${this._t('Recipient: notify.{service}', { service: this._esc(mainSvc) })}</div>
             </div>
-            <div class="f-lbl">Attribut (leer = Hauptzustand)
-              <input class="f-in" id="nw-attr" type="search" autocomplete="off" value="${this._esc(state.attr)}" placeholder="Attribut suchen…">
+            <div class="f-lbl">Attribute (blank = primary state)
+              <input class="f-in" id="nw-attr" type="search" autocomplete="off" value="${this._esc(state.attr)}" placeholder="Search attributes…">
               <div class="wiz-fb-list" id="nw-attr-list" style="display:none;"></div>
             </div>
-            <div class="f-lbl">Bedingung
+            <div class="f-lbl">Condition
               <div class="seg-ctrl" id="nw-op">
-                <button type="button" class="seg-btn ${state.op === 'eq' ? 'active' : ''}" data-op="eq">Gleich (=)</button>
-                <button type="button" class="seg-btn ${state.op === 'below' ? 'active' : ''}" data-op="below">Unter (&lt;)</button>
+                <button type="button" class="seg-btn ${state.op === 'eq' ? 'active' : ''}" data-op="eq">Equals (=)</button>
+                <button type="button" class="seg-btn ${state.op === 'below' ? 'active' : ''}" data-op="below">Below (&lt;)</button>
                 <button type="button" class="seg-btn ${state.op === 'above' ? 'active' : ''}" data-op="above">Über (&gt;)</button>
               </div>
             </div>
             <div class="f-row">
-              <label class="f-lbl" style="flex:1;">Wert
-                <input class="f-in" id="nw-val" list="nw-val-dl" value="${this._esc(state.val)}" placeholder="z.B. on, open, 20">
+              <label class="f-lbl" style="flex:1;">Value
+                <input class="f-in" id="nw-val" list="nw-val-dl" value="${this._esc(state.val)}" placeholder="e.g. on, open, 20">
                 <datalist id="nw-val-dl"><option value="on"><option value="off"><option value="open"><option value="closed"><option value="unlocked"><option value="locked"><option value="home"><option value="not_home"></datalist>
               </label>
-              <label class="f-lbl" style="width:105px;">Dauer (Sek.)
+              <label class="f-lbl" style="width:105px;">Duration (sec)
                 <input type="number" min="0" class="f-in" id="nw-for" value="${this._esc(state.forSec)}">
               </label>
             </div>
             <div class="btn-row" style="margin-top:8px;">
-              <button type="button" class="pill-action on" style="flex:1;" data-nw-next="1">Weiter →</button>
+              <button type="button" class="pill-action on" style="flex:1;" data-nw-next="1">Next →</button>
             </div>
           </div>`;
 
@@ -2787,7 +2787,7 @@ Object.assign(AppleHomeGridCard.prototype, {
             const low = q.trim().toLowerCase();
             const hits = curAttrs.filter(a => !low || a.toLowerCase().includes(low));
             const items = [
-              ...(!low ? [`<button type="button" class="wiz-fb-item" data-pick-nw-attr=""><span>Hauptzustand</span><small>${this._esc(st?.state ?? '–')}</small></button>`] : []),
+              ...(!low ? [`<button type="button" class="wiz-fb-item" data-pick-nw-attr=""><span>Primary state</span><small>${this._esc(st?.state ?? '–')}</small></button>`] : []),
               ...hits.map(a => {
                 const raw = attrsObj[a];
                 const preview = typeof raw === 'object' && raw !== null ? JSON.stringify(raw).slice(0, 48) : String(raw ?? '–');
@@ -2817,7 +2817,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         };
         container.querySelector('[data-nw-next]')?.addEventListener('click', () => {
           syncStep1();
-          if (!state.val) { this._toast('Bitte Wert eingeben', true); return; }
+          if (!state.val) { this._toast('Please enter a value', true); return; }
           if (!state.msg) state.msg = defaultMsg();
           state.step = 2;
           render();
@@ -2837,25 +2837,25 @@ Object.assign(AppleHomeGridCard.prototype, {
           <label class="f-lbl">Titel
             <input class="f-in" id="nw-title" value="${this._esc(state.title)}">
           </label>
-          <label class="f-lbl">Nachricht
+          <label class="f-lbl">Message
             <input class="f-in" id="nw-msg" value="${this._esc(state.msg || defaultMsg())}">
           </label>
           <label class="ios-row">
-            <span style="color:#ff6961;font-weight:600;">🚨 Dringend (Lautlos/Fokus umgehen)</span>
+            <span style="color:#ff6961;font-weight:600;">🚨 Urgent (bypass silent/Focus)</span>
             <input type="checkbox" class="ios-chk danger" id="nw-urgent" ${state.urgent ? 'checked' : ''}>
           </label>
           ${userPerson ? `
-            <div class="f-lbl">Anwesenheit
+            <div class="f-lbl">Presence
               <div class="seg-ctrl" id="nw-pres">
-                <button type="button" class="seg-btn ${state.pres === 'any' ? 'active' : ''}" data-p="any">Immer</button>
-                <button type="button" class="seg-btn ${state.pres === 'home' ? 'active' : ''}" data-p="home">Anwesend</button>
-                <button type="button" class="seg-btn ${state.pres === 'not_home' ? 'active' : ''}" data-p="not_home">Abwesend</button>
+                <button type="button" class="seg-btn ${state.pres === 'any' ? 'active' : ''}" data-p="any">Always</button>
+                <button type="button" class="seg-btn ${state.pres === 'home' ? 'active' : ''}" data-p="home">Home</button>
+                <button type="button" class="seg-btn ${state.pres === 'not_home' ? 'active' : ''}" data-p="not_home">Away</button>
               </div>
             </div>` : ''}
           <div class="btn-row" style="margin-top:8px;">
-            <button type="button" class="pill-action" data-nw-back="1">← Zurück</button>
+            <button type="button" class="pill-action" data-nw-back="1">← Back</button>
             <button type="button" class="pill-action" data-nw-test="1">Test</button>
-            <button type="button" class="pill-action on" style="flex:1;" data-nw-save="1">Speichern</button>
+            <button type="button" class="pill-action on" style="flex:1;" data-nw-save="1">Save</button>
           </div>
         </div>`;
 
@@ -2875,12 +2875,12 @@ Object.assign(AppleHomeGridCard.prototype, {
       container.querySelector('[data-nw-test]')?.addEventListener('click', () => {
         syncStep2();
         this._call('notify', mainSvc, this._urgentPayload(state.title, state.msg, state.urgent, entityId));
-        this._toast(`Test an notify.${mainSvc}`);
+        this._toast(this._t('Test to notify.{service}', { service: mainSvc }));
       });
 
       container.querySelector('[data-nw-save]')?.addEventListener('click', async () => {
         syncStep2();
-        if (!state.val) { this._toast('Wert fehlt (Schritt 1)', true); return; }
+        if (!state.val) { this._toast('Value missing (step 1)', true); return; }
         const id = `ahgc_notify_${this._userId.slice(0, 8)}_${Date.now()}`;
         if (!Array.isArray(this._userPrefs.notifyIds)) this._userPrefs.notifyIds = [];
         if (!this._userPrefs.notifyIds.includes(id)) this._userPrefs.notifyIds.push(id);
@@ -2894,7 +2894,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         let triggerObj;
         if (state.op === 'below' || state.op === 'above') {
           const num = Number(state.val);
-          if (Number.isNaN(num)) { this._toast('Wert muss eine Zahl sein', true); return; }
+          if (Number.isNaN(num)) { this._toast('Value must be a number', true); return; }
           triggerObj = { platform: 'numeric_state', entity_id: entityId, [state.op]: num };
         } else {
           triggerObj = { platform: 'state', entity_id: entityId, to: state.val };
@@ -2946,7 +2946,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       sl.value = v;
       sl.style.setProperty('--val', `${((v - min) / Math.max(1, max - min)) * 100}%`);
       const lbl = modal.querySelector(`[data-rem-sl-lbl="${eid}"]`);
-      if (lbl) lbl.textContent = (v === 0 && kind === 'light') ? 'Aus' : `${v}${unit}`;
+      if (lbl) lbl.textContent = (v === 0 && kind === 'light') ? 'Off' : `${v}${unit}`;
     });
     const tile = this._activeModalTile, st = tile.entity ? this._hass.states[tile.entity] : null;
     if (tile.entity?.startsWith('light.') && st) {
@@ -2956,7 +2956,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         const fill = vs.querySelector('.v-slider-fill');
         if (fill) fill.style.height = `${bri}%`;
         const lbl = modal.querySelector(`[data-sub-eid="${tile.entity}"]`);
-        if (lbl) lbl.textContent = isOn ? `${bri}%` : 'Aus';
+        if (lbl) lbl.textContent = isOn ? `${bri}%` : 'Off';
       }
     }
     if (tile.entity?.startsWith('cover.') && st) {
@@ -2986,7 +2986,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         if (pic && artImg.getAttribute('src') !== pic) artImg.src = pic;
       }
       const tEl = modal.querySelector('[data-mp-title]');
-      if (tEl) tEl.textContent = fresh ? (a.media_title || a.app_name || st.state) : (st.state === 'on' ? (a.app_name || a.source || 'An') : st.state);
+      if (tEl) tEl.textContent = fresh ? (a.media_title || a.app_name || st.state) : (st.state === 'on' ? (a.app_name || a.source || 'On') : st.state);
       const aEl = modal.querySelector('[data-mp-artist]');
       if (aEl) {
         const artist = fresh ? [a.media_artist, a.media_album_name].filter(Boolean).join(' · ') : '';
@@ -3022,7 +3022,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const sl = modal.querySelector('[data-fan-pct]');
       if (sl && document.activeElement !== sl) sl.value = pct;
       const lbl = modal.querySelector('[data-fan-pct-lbl]');
-      if (lbl) lbl.textContent = !isOn ? 'Aus' : (hasSpeed && pct ? `${pct}%` : (curPreset || 'An'));
+      if (lbl) lbl.textContent = !isOn ? 'Off' : (hasSpeed && pct ? `${pct}%` : (curPreset || 'On'));
       const pLbl = modal.querySelector('[data-fan-preset-lbl]');
       if (pLbl) pLbl.textContent = curPreset;
       modal.querySelectorAll('[data-fan-preset]').forEach(b => b.classList.toggle('on', b.dataset.fanPreset === curPreset));
@@ -3035,7 +3035,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const gb = this._getGroupBrightnessInfo(tile.entities);
       if (document.activeElement !== gBriSl) gBriSl.value = gb.avg;
       const gLbl = modal.querySelector('[data-group-bri-lbl]');
-      if (gLbl) gLbl.textContent = gb.avg > 0 ? `${gb.avg}%` : 'Aus';
+      if (gLbl) gLbl.textContent = gb.avg > 0 ? `${gb.avg}%` : 'Off';
     }
     modal.querySelectorAll('[data-modal-scene]').forEach(btn => {
       const sc = this._hass.states[btn.dataset.modalScene];
@@ -3049,7 +3049,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const s = this._hass.states[sl.dataset.briEid], isOn = s?.state === 'on', bri = isOn ? Math.round(((s?.attributes?.brightness ?? 255) / 255) * 100) : 0;
       if (document.activeElement !== sl) sl.value = bri;
       const sub = modal.querySelector(`[data-sub-eid="${sl.dataset.briEid}"]`);
-      if (sub) sub.textContent = isOn ? `${bri}%` : 'Aus';
+      if (sub) sub.textContent = isOn ? `${bri}%` : 'Off';
     });
   },
 
@@ -3121,10 +3121,10 @@ Object.assign(AppleHomeGridCard.prototype, {
     wrap.querySelector('[data-z="in"]')?.addEventListener('click', () => { scale = Math.min(5, scale * 1.4); apply(); });
     wrap.querySelector('[data-z="out"]')?.addEventListener('click', () => { scale = Math.max(1, scale / 1.4); apply(); });
     wrap.querySelector('[data-z="reset"]')?.addEventListener('click', () => { scale = 1; apply(); });
-    wrap.querySelector('[data-z="full"]')?.addEventListener('click', () => this._openImageLightbox(img.src, wrap.dataset.zoomTitle || 'Karte'));
+    wrap.querySelector('[data-z="full"]')?.addEventListener('click', () => this._openImageLightbox(img.src, wrap.dataset.zoomTitle || 'Map'));
   },
 
-  _openImageLightbox(src, title = 'Karte') {
+  _openImageLightbox(src, title = 'Map') {
     this.shadowRoot.querySelector('.img-lightbox')?.remove();
     const lb = document.createElement('div');
     lb.className = 'img-lightbox';
@@ -3226,13 +3226,13 @@ Object.assign(AppleHomeGridCard.prototype, {
         <div style="text-align:center;">
           ${anyRgb && anyCt ? `
             <div class="seg-ctrl" style="margin-bottom:8px;">
-              <button type="button" class="seg-btn ${mode === 'rgb' ? 'active' : ''}" data-gcw-m="rgb">Farbe</button>
-              <button type="button" class="seg-btn ${mode === 'ct' ? 'active' : ''}" data-gcw-m="ct">Temperatur</button>
+              <button type="button" class="seg-btn ${mode === 'rgb' ? 'active' : ''}" data-gcw-m="rgb">Color</button>
+              <button type="button" class="seg-btn ${mode === 'ct' ? 'active' : ''}" data-gcw-m="ct">Temperature</button>
             </div>` : ''}
           <div class="cw-wheel ${mode}" data-gcw-wheel="1" style="width:${rad * 2}px;height:${rad * 2}px;margin:4px auto;">
             ${activeLights.map(l => `<div class="cw-pin" data-gcw-pin="${this._esc(l.eid)}" title="${this._esc(l.name)}">${this._esc(initials(l.name))}</div>`).join('')}
           </div>
-          <div class="sub-lbl" data-gcw-lbl="1" style="font-size:11px;min-height:15px;">Pin ziehen = einzeln · Fläche = alle</div>
+          <div class="sub-lbl" data-gcw-lbl="1" style="font-size:11px;min-height:15px;">Drag a pin for one · drag an area for all</div>
         </div>`;
 
       host.querySelectorAll('[data-gcw-m]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.gcwM; render(); }));
@@ -3310,7 +3310,7 @@ Object.assign(AppleHomeGridCard.prototype, {
               else this._call('light', 'turn_on', { entity_id: l.eid, color_temp_kelvin: Math.max(l.minK, Math.min(l.maxK, pt.k)) });
             }
           });
-          if (lbl) lbl.textContent = `${targetLights.length === 1 ? targetLights[0].name : 'Alle'}${mode === 'ct' ? ` · ${pt.k} K` : ''}`;
+          if (lbl) lbl.textContent = `${targetLights.length === 1 ? targetLights[0].name : 'All'}${mode === 'ct' ? ` · ${pt.k} K` : ''}`;
         };
         apply(e.clientX, e.clientY, false);
         const mv = ev => apply(ev.clientX, ev.clientY, false);
@@ -3366,16 +3366,16 @@ Object.assign(AppleHomeGridCard.prototype, {
           </div>
           ${hasRgb && hasCt ? `
             <div class="seg-ctrl" style="margin-bottom:8px;">
-              <button class="seg-btn ${mode === 'rgb' ? 'active' : ''}" data-cw-mode="rgb">Farbe</button>
-              <button class="seg-btn ${mode === 'ct' ? 'active' : ''}" data-cw-mode="ct">Temperatur</button>
+              <button class="seg-btn ${mode === 'rgb' ? 'active' : ''}" data-cw-mode="rgb">Color</button>
+              <button class="seg-btn ${mode === 'ct' ? 'active' : ''}" data-cw-mode="ct">Temperature</button>
             </div>` : ''}
           <div class="cw-wheel ${mode}" id="cw-wheel"><div class="cw-thumb" id="cw-thumb"></div></div>
           <div class="swatches" style="justify-content:center;margin-top:8px;">
             ${list.map((v, i) => mode === 'rgb'
-        ? `<button class="swatch" style="background:${v}" data-cw-idx="${i}" data-cw-rgb="${v}" title="Halten zum Löschen"></button>`
-        : `<button class="swatch" style="background:${this._kelvinToCss(v)}" data-cw-idx="${i}" data-cw-k="${v}" title="${v} K (Halten zum Löschen)"></button>`
+        ? `<button class="swatch" style="background:${v}" data-cw-idx="${i}" data-cw-rgb="${v}" title="Hold to delete"></button>`
+        : `<button class="swatch" style="background:${this._kelvinToCss(v)}" data-cw-idx="${i}" data-cw-k="${v}" title="${this._t('{value} K (hold to delete)', { value: v })}"></button>`
       ).join('')}
-            <button class="swatch add" data-cw-add="1" title="Aktuelle Farbe speichern">+</button>
+            <button class="swatch add" data-cw-add="1" title="Save current color">+</button>
           </div>
         </div>`;
 
@@ -3388,7 +3388,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           this._prefs.colorPresets[mode].push(val);
           this._savePrefs();
           this._haptic('light');
-          this._toast('Farbe gespeichert');
+          this._toast('Color saved');
           render();
         }
       });
@@ -3400,7 +3400,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           this._prefs.colorPresets[mode].splice(Number(b.dataset.cwIdx), 1);
           this._savePrefs();
           this._haptic('warning');
-          this._toast('Farbe entfernt');
+          this._toast('Color removed');
           render();
         };
         let sx = 0, sy = 0;
@@ -3505,16 +3505,16 @@ Object.assign(AppleHomeGridCard.prototype, {
     bg.innerHTML = `
       <div class="modal-sheet theme-${this._prefs.theme}" style="max-width:340px;">
         <div class="modal-hdr">
-          <div class="modal-title">✨ Als Szene speichern</div>
+          <div class="modal-title">✨ Save as scene</div>
           <button class="modal-close" data-close-sc="1">✕</button>
         </div>
         <div class="form-grid">
-          <label class="f-lbl">Szenen-Name
-            <input class="f-in" id="sc-save-name" value="${this._esc(tile.name + ' Szene')}" placeholder="z.B. Felix Abend">
+          <label class="f-lbl">Scene name
+            <input class="f-in" id="sc-save-name" value="${this._esc(tile.name + ' Scene')}" placeholder="e.g. Evening Relax">
           </label>
-          <div class="sub-lbl">${tile.entities.length} Entitäten werden mit aktuellem Status gespeichert.</div>
+          <div class="sub-lbl">${this._t('{count} entities will be saved with their current state.', { count: tile.entities.length })}</div>
           <div class="btn-row" style="margin-top:8px;">
-            <button class="pill-action on" data-do-save-sc="1">Speichern</button>
+            <button class="pill-action on" data-do-save-sc="1">Save</button>
           </div>
         </div>
       </div>`;
@@ -3558,11 +3558,11 @@ Object.assign(AppleHomeGridCard.prototype, {
     try {
       await this._hass.callApi('POST', `config/scene/config/${id}`, { id, name, entities });
       this._haptic('success');
-      this._toast(`Szene "${name}" gespeichert`);
+      this._toast(this._t('Scene "{name}" saved', { name }));
       setTimeout(() => this._render(), 700);
       return true;
     } catch (e) {
-      this._toast(`Fehler (${e?.status_code || 'Admin-Rechte nötig'})`, true);
+      this._toast(this._t('Error ({value})', { value: e?.status_code || this._t('Admin permissions required') }), true);
       return false;
     }
   },

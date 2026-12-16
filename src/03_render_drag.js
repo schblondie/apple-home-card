@@ -138,7 +138,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         };
         const onUp = () => {
           handle.removeEventListener('pointermove', onMove); handle.removeEventListener('pointerup', onUp);
-          this._pushUndo('Größe geändert');
+          this._pushUndo('Size changed');
           this._prefs.sizes[id] = { c: nextC, r: nextR };
           if (!this._prefs.positions[this._activeTab]) this._prefs.positions[this._activeTab] = {};
           this._prefs.positions[this._activeTab][id] = { col: curCol, row: curRow };
@@ -240,7 +240,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           const dropTab = el.dataset.dropTab;
           delete el.dataset.dropTab;
           if (wasActive && dropTab) {
-            this._pushUndo('Tab zugewiesen');
+            this._pushUndo('Tab assigned');
             const moveIds = this._generatedRoomGroups?.[srcId] || [srcId];
             if (!Array.isArray(this._prefs.tabItems[dropTab])) this._prefs.tabItems[dropTab] = [];
             for (const mid of moveIds) {
@@ -253,11 +253,11 @@ Object.assign(AppleHomeGridCard.prototype, {
             this._savePrefs();
             cleanup();
             this._render();
-            this._toast('Kachel in Tab verschoben', false, () => this._undoLastEdit());
+            this._toast('Tile moved to tab', false, () => this._undoLastEdit());
             return;
           }
           if (wasActive) {
-            this._pushUndo('Verschoben');
+            this._pushUndo('Moved');
             if (!this._prefs.positions) this._prefs.positions = {};
             if (!this._prefs.positions[this._activeTab]) this._prefs.positions[this._activeTab] = {};
 
@@ -326,12 +326,12 @@ Object.assign(AppleHomeGridCard.prototype, {
         } else { for (const k of Object.keys(node)) walk(node[k]); }
       };
       walk(dashCfg);
-      if (!replaced) throw new Error('Card nicht gefunden');
+      if (!replaced) throw new Error('Card not found');
       await this._hass.callWS({ type: 'lovelace/config/save', url_path, config: dashCfg });
       this._config = updatedCardCfg; this._prefs.layout_version = nextVer; this._prefs.customTiles = {}; this._savePrefs();
-      this._toast(`Standard-Layout v${nextVer} gespeichert!`);
+      this._toast(this._t('Default layout v{version} saved!', { version: nextVer }));
     } catch (err) {
-      this._openExportImportModal(updatedCardCfg, `Direktspeichern fehlgeschlagen (${err?.message || 'YAML-Modus'})`);
+      this._openExportImportModal(updatedCardCfg, this._t('Direct save failed ({error})', { error: err?.message || this._t('YAML mode') }));
     }
   },
 
@@ -343,11 +343,11 @@ Object.assign(AppleHomeGridCard.prototype, {
 
   _undoLastEdit() {
     const entry = this._undoStack?.pop();
-    if (!entry) { this._toast('Nichts rückgängig zu machen'); return; }
+    if (!entry) { this._toast('Nothing to undo'); return; }
     this._prefs = JSON.parse(entry.snap);
     this._savePrefs();
     this._render();
-    this._toast(`Rückgängig: ${entry.label || 'Letzte Aktion'}`);
+    this._toast(this._t('Undo: {value}', { value: entry.label || this._t('Last action') }));
   },
 
   _autoPackGrid() {
@@ -355,7 +355,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (this._prefs.positions) delete this._prefs.positions[this._activeTab];
     this._savePrefs();
     this._render();
-    this._toast('Grid kompakt angeordnet', false, () => this._undoLastEdit());
+    this._toast('Grid arranged compactly', false, () => this._undoLastEdit());
   },
 });
 Object.assign(AppleHomeGridCard.prototype, {
@@ -437,7 +437,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           <div class="tile-media-prog" data-role="media-prog"><div></div></div>
           <div class="tile-badges" data-role="badges"></div>
           <div class="tile-head">
-            <div class="icon-circle" data-role="icon-wrap" title="Schalten"></div>
+            <div class="icon-circle" data-role="icon-wrap" title="Toggle"></div>
             <div class="tile-info">
               <div class="mp-eyebrow ${m.areaName ? 'show' : ''}" data-role="eyebrow">${this._esc(m.areaName)}</div>
               <div class="tile-name" data-role="name">${this._esc(m.fn)}</div>
@@ -451,7 +451,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     resWrap.innerHTML = `
       <div class="section-block" data-search-block="1">
         <div class="divider-hdr">
-          <div class="divider-title">HA-Entitäten (${matches.length}${matches.length > 36 ? '+' : ''})</div>
+          <div class="divider-title">${this._t('HA entities ({value})', { value: `${matches.length}${matches.length > 36 ? '+' : ''}` })}</div>
           <div class="divider-line"></div>
         </div>
         <div class="section-grid" style="--grid-cols: ${maxCols};">${tilesHtml}</div>
@@ -483,14 +483,14 @@ Object.assign(AppleHomeGridCard.prototype, {
     const resizeSvg = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 5 19 5 19 11"></polyline><polyline points="11 19 5 19 5 13"></polyline></svg>`;
 
     const catDefs = [
-      { id: 'lights', ico: 'mdi:lightbulb-on', lbl: 'Licht', sub: sum.lights, cls: sum.lightsActive ? 'lit' : '' },
-      { id: 'climate', ico: 'mdi:thermometer', lbl: 'Klima', sub: sum.climate, cls: sum.climateActive ? 'lit' : '' },
-      { id: 'security', ico: 'mdi:shield-home', lbl: 'Sicherheit', sub: sum.security, cls: sum.securityActive ? 'sec-alert' : '' },
-      { id: 'media', ico: 'mdi:television', lbl: 'Medien', sub: sum.media, cls: sum.mediaActive ? 'lit' : '' },
-      { id: 'cameras', ico: 'mdi:cctv', lbl: 'Kameras', sub: sum.cameras, cls: '' },
-      { id: 'logbook', ico: 'mdi:history', lbl: 'Verlauf', sub: sum.logbook, cls: '' },
-      { id: 'automations', ico: 'mdi:lightning-bolt', lbl: 'Automationen', sub: sum.automations, cls: '' },
-      { id: 'notifications', ico: 'mdi:bell-ring', lbl: 'Mitteilungen', sub: sum.notifications, cls: '' }
+      { id: 'lights', ico: 'mdi:lightbulb-on', lbl: 'Light', sub: sum.lights, cls: sum.lightsActive ? 'lit' : '' },
+      { id: 'climate', ico: 'mdi:thermometer', lbl: 'Climate', sub: sum.climate, cls: sum.climateActive ? 'lit' : '' },
+      { id: 'security', ico: 'mdi:shield-home', lbl: 'Security', sub: sum.security, cls: sum.securityActive ? 'sec-alert' : '' },
+      { id: 'media', ico: 'mdi:television', lbl: 'Media', sub: sum.media, cls: sum.mediaActive ? 'lit' : '' },
+      { id: 'cameras', ico: 'mdi:cctv', lbl: 'Cameras', sub: sum.cameras, cls: '' },
+      { id: 'logbook', ico: 'mdi:history', lbl: 'History', sub: sum.logbook, cls: '' },
+      { id: 'automations', ico: 'mdi:lightning-bolt', lbl: 'Automations', sub: sum.automations, cls: '' },
+      { id: 'notifications', ico: 'mdi:bell-ring', lbl: 'Notifications', sub: sum.notifications, cls: '' }
     ];
     const catBarHtml = `<div class="cat-bar">${catDefs.map(c => `<button class="cat-pill ${c.cls} ${this._activeCat === c.id ? 'selected' : ''}" data-cat="${c.id}"><div class="cat-ico"><ha-icon icon="${c.ico}" style="--mdc-icon-size:16px;"></ha-icon></div><div><div class="cat-lbl">${c.lbl}</div><div class="cat-sub" data-cat-sub="${c.id}">${c.sub}</div></div></button>`).join('')}</div>`;
 
@@ -501,14 +501,14 @@ Object.assign(AppleHomeGridCard.prototype, {
       const isDyn = sc.entity_id.startsWith('script.ahgc_dyn_'), isAct = this._isSceneActive(sc), isRun = isDyn && isAct;
       return `<button class="scene-pill ${isAct ? 'active' : ''}" data-scene="${sc.entity_id}" data-search="${this._esc(fn + ' ' + sc.entity_id)}"><div class="hue-orb ${isDyn ? 'is-dyn' : ''} ${isRun ? 'is-running' : ''}" style="${pic ? '' : this._hueOrbStyle(cols)}">${pic ? `<img src="${pic}" alt="">` : ''}</div><span>${this._esc(fn)}</span></button>`;
     }).join('')}
-        <button class="scene-pill" data-new-scene="1" style="padding-left:12px;">+ Szene</button>
+        <button class="scene-pill" data-new-scene="1" style="padding-left:12px;">+ Scene</button>
       </div>` : '';
 
     const themes = [['dark-glass', 'Dark Glass'], ['light-glass', 'Light Glass'], ['midnight', 'Midnight'], ['warm', 'Warm']];
     const bgPresets = [
-      ['', 'Standard'], ['linear-gradient(155deg,#0f2027,#203a43,#2c5364)', 'Ozean'],
-      ['linear-gradient(155deg,#232526,#414345)', 'Graphit'], ['linear-gradient(155deg,#134e5e,#71b280)', 'Wald'],
-      ['linear-gradient(155deg,#373b44,#4286f4)', 'Nachtblau'], ['linear-gradient(155deg,#3a1c71,#d76d77,#ffaf7b)', 'Sunset']
+      ['', 'Standard'], ['linear-gradient(155deg,#0f2027,#203a43,#2c5364)', 'Ocean'],
+      ['linear-gradient(155deg,#232526,#414345)', 'Graphite'], ['linear-gradient(155deg,#134e5e,#71b280)', 'Forest'],
+      ['linear-gradient(155deg,#373b44,#4286f4)', 'Night Blue'], ['linear-gradient(155deg,#3a1c71,#d76d77,#ffaf7b)', 'Sunset']
     ];
 
     const hiddenTabs = this._prefs.hiddenTabs || [];
@@ -524,27 +524,27 @@ Object.assign(AppleHomeGridCard.prototype, {
         ${this._editMode && i > 1 ? `<span class="tab-mini" data-move-tab="${t.id}" data-dir="-1">◀</span>` : ''}
         <span>${this._esc(t.name)}</span>
         ${this._editMode && t.id !== 'all' && i < visibleTabs.length - 1 ? `<span class="tab-mini" data-move-tab="${t.id}" data-dir="1">▶</span>` : ''}
-        ${this._editMode && t.id !== 'all' ? `<span class="tab-mini" data-hide-tab="${t.id}" title="${isHid ? 'Einblenden' : 'Ausblenden'}">${isHid ? '👁' : '🚫'}</span>` : ''}
-        ${this._editMode && !t.isDefault && !t.isArea ? `<span class="tab-del" data-del-tab="${t.id}" title="Löschen">✕</span>` : ''}
+        ${this._editMode && t.id !== 'all' ? `<span class="tab-mini" data-hide-tab="${t.id}" title="${isHid ? 'Show' : 'Hide'}">${isHid ? '👁' : '🚫'}</span>` : ''}
+        ${this._editMode && !t.isDefault && !t.isArea ? `<span class="tab-del" data-del-tab="${t.id}" title="Delete">✕</span>` : ''}
       </button>`;
     }).join('');
 
     const editBarHtml = (this._editMode && !this._activeCat) ? `
       <div class="edit-bar">
         ${themes.map(([k, lbl]) => `<button class="theme-pill ${theme === k ? 'selected' : ''}" data-theme="${k}">${lbl}</button>`).join('')}
-        <input class="edit-input" data-new-tab-input="1" placeholder="Neuer Tab…">
+        <input class="edit-input" data-new-tab-input="1" placeholder="New tab…">
         <button class="theme-pill" data-add-tab="1">+ Tab</button>
-        <button class="theme-pill" data-add-div="1">+ Trenner</button>
-        <button class="theme-pill" data-add-tile="1">+ Kachel</button>
-        <button class="theme-pill" data-auto-discover="1">✨ Auto-Räume</button>
-        ${this._activeTab !== 'all' ? `<button class="theme-pill ${this._showTilePicker ? 'selected' : ''}" data-toggle-picker="1">Tab-Kacheln</button>` : ''}
+        <button class="theme-pill" data-add-div="1">+ Divider</button>
+        <button class="theme-pill" data-add-tile="1">+ Tile</button>
+        <button class="theme-pill" data-auto-discover="1">✨ Auto-detect rooms</button>
+        ${this._activeTab !== 'all' ? `<button class="theme-pill ${this._showTilePicker ? 'selected' : ''}" data-toggle-picker="1">Tab tiles</button>` : ''}
         <select class="f-in" style="width:auto;padding:4px 8px;font-size:12px;" data-tab-bg-preset="1">${bgPresets.map(([v, l]) => `<option value="${v}" ${customBg === v ? 'selected' : ''}>BG: ${l}</option>`).join('')}</select>
-        <input class="edit-input" data-tab-bg-url="1" value="${this._esc(customBg.startsWith('http') || customBg.startsWith('/') ? customBg : '')}" placeholder="Bild-URL…">
+        <input class="edit-input" data-tab-bg-url="1" value="${this._esc(customBg.startsWith('http') || customBg.startsWith('/') ? customBg : '')}" placeholder="Image URL…">
         <button class="theme-pill" data-auto-pack="1">⊞ Auto-Pack</button>
-        <button class="theme-pill" data-undo-edit="1">↶ Rückgängig</button>
+        <button class="theme-pill" data-undo-edit="1">↶ Undo</button>
         <button class="theme-pill" data-export-import="1">⇅ Backup</button>
         <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">
-          ${isAdmin ? `<button class="theme-pill green" data-save-default="1">Als Standard speichern</button>` : ''}
+          ${isAdmin ? `<button class="theme-pill green" data-save-default="1">Save as default</button>` : ''}
           <button class="theme-pill" data-reset="1" style="color:#ff453a;">Reset (${this._profile})</button>
         </div>
       </div>` : '';
@@ -560,21 +560,21 @@ Object.assign(AppleHomeGridCard.prototype, {
 
     if (this._activeCat === 'cameras') {
       const cams = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('camera.')) : [];
-      mainHtml = `<div class="panel-hdr"><div class="divider-title">Kameras (${cams.length})</div><button class="theme-pill" data-refresh-cams="1">↻ Aktualisieren</button></div>
+      mainHtml = `<div class="panel-hdr"><div class="divider-title">${this._t('Cameras ({count})', { count: cams.length })}</div><button class="theme-pill" data-refresh-cams="1">↻ Refresh</button></div>
         <div class="cam-grid">${cams.map(c => {
         const pic = c.attributes?.entity_picture || '', fn = c.attributes?.friendly_name || c.entity_id;
         return `<div class="cam-card" data-open-cam="${c.entity_id}" data-search="${this._esc(fn + ' ' + c.entity_id)}"><img data-cam-img="${c.entity_id}" src="${pic ? `${pic}${pic.includes('?') ? '&' : '?'}t=${this._camTick}` : ''}" alt="${this._esc(fn)}"><div class="cam-cap"><span>${this._esc(fn)}</span><span class="sub-lbl">${this._esc(c.state)}</span></div></div>`;
-      }).join('') || '<div class="sub-lbl">Keine Kameras gefunden.</div>'}</div>`;
+      }).join('') || '<div class="sub-lbl">No cameras found.</div>'}</div>`;
     } else if (this._activeCat === 'logbook') {
-      mainHtml = `<div class="panel-hdr"><div class="divider-title">Aktivitätsprotokoll (24h)</div><button class="theme-pill" data-reload-log="1">↻ Neu laden</button></div><div class="log-list" data-global-log="1"><div class="sub-lbl">Lade…</div></div>`;
+      mainHtml = `<div class="panel-hdr"><div class="divider-title">Activity log (24h)</div><button class="theme-pill" data-reload-log="1">↻ Reload</button></div><div class="log-list" data-global-log="1"><div class="sub-lbl">Loading…</div></div>`;
     } else if (this._activeCat === 'automations') {
       const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.')).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
       mainHtml = `
-        <div class="panel-hdr"><div class="divider-title">Automationen (${autos.length})</div><div style="display:flex;gap:8px;"><button class="theme-pill" data-open-ha-autos="1">⚙️ HA Liste</button><button class="pill-action on" data-new-auto="1">+ Neue Automation</button></div></div>
+        <div class="panel-hdr"><div class="divider-title">${this._t('Automations ({count})', { count: autos.length })}</div><div style="display:flex;gap:8px;"><button class="theme-pill" data-open-ha-autos="1">⚙️ HA list</button><button class="pill-action on" data-new-auto="1">+ New automation</button></div></div>
         <div class="auto-list">${autos.map(a => {
         const on = a.state === 'on', fn = a.attributes?.friendly_name || a.entity_id, aid = a.attributes?.id || '';
-        const last = a.attributes?.last_triggered ? new Date(a.attributes.last_triggered).toLocaleString(this._i18nLocale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Nie';
-        return `<div class="auto-row ${on ? 'on' : ''}" data-search="${this._esc(fn + ' ' + a.entity_id)}"><div class="auto-info"><div class="auto-name">${this._esc(fn)}</div><div class="auto-sub">Zuletzt: ${last}</div></div><div class="auto-acts"><button class="q-btn" data-run-auto="${a.entity_id}">▶</button><button class="q-btn" data-edit-auto="${a.entity_id}">✎</button>${aid ? `<button class="q-btn" data-ha-edit-auto="${aid}" title="HA Editor">⚙️</button>` : ''}<button class="ios-switch ${on ? 'on' : ''}" data-tog-auto="${a.entity_id}"></button></div></div>`;
+        const last = a.attributes?.last_triggered ? new Date(a.attributes.last_triggered).toLocaleString(this._i18nLocale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Never';
+        return `<div class="auto-row ${on ? 'on' : ''}" data-search="${this._esc(fn + ' ' + a.entity_id)}"><div class="auto-info"><div class="auto-name">${this._esc(fn)}</div><div class="auto-sub">${this._t('Last: {value}', { value: last })}</div></div><div class="auto-acts"><button class="q-btn" data-run-auto="${a.entity_id}">▶</button><button class="q-btn" data-edit-auto="${a.entity_id}">✎</button>${aid ? `<button class="q-btn" data-ha-edit-auto="${aid}" title="HA Editor">⚙️</button>` : ''}<button class="ios-switch ${on ? 'on' : ''}" data-tog-auto="${a.entity_id}"></button></div></div>`;
       }).join('')}</div>`;
     } else if (this._activeCat === 'notifications') {
       const mainDev = this._getUserMainDevice();
@@ -583,11 +583,11 @@ Object.assign(AppleHomeGridCard.prototype, {
       mainHtml = `
         <div class="panel-hdr">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <div class="divider-title">Mitteilungen</div>
+            <div class="divider-title">Notifications</div>
             <span class="device-pill">📱 notify.${this._esc(mainDev)}</span>
-            <button class="theme-pill ${this._showAllNotifies ? 'selected' : ''}" data-tog-all-notifies="1">Alle Nutzer</button>
+            <button class="theme-pill ${this._showAllNotifies ? 'selected' : ''}" data-tog-all-notifies="1">All users</button>
           </div>
-          <button class="pill-action on" data-new-notify="1">+ Neue Mitteilung</button>
+          <button class="pill-action on" data-new-notify="1">+ New notification</button>
         </div>
         <div class="auto-list">
           ${rules.map(a => {
@@ -596,7 +596,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       }).join('')}
           ${proxyRules.map(r => `<div class="auto-row on" data-search="${this._esc(r.t + ' ' + r.e)}"><div class="auto-info"><div class="auto-name">${r.u ? '🚨' : '🔔'} ${this._esc(r.t)} (${this._esc((r.a ? r.a + ' ' : '') + r.to)})</div><div class="auto-sub">${this._esc(r.e)} (Proxy)</div></div><div class="auto-acts"><button class="q-btn" style="color:#ff453a;" data-del-proxy="${this._esc(r.id)}">✕</button></div></div>`).join('')}
         </div>
-        ${!rules.length && !proxyRules.length ? '<div class="sub-lbl" style="padding:14px 4px;">Noch keine Mitteilungen eingerichtet.</div>' : ''}`;
+        ${!rules.length && !proxyRules.length ? '<div class="sub-lbl" style="padding:14px 4px;">No notifications have been set up yet.</div>' : ''}`;
     } else {
       const isAutoCat = Boolean(this._activeCat);
       sections = isAutoCat ? this._buildRoomGroupedSections(this._activeCat) : this._buildSections(displayItems);
@@ -605,8 +605,8 @@ Object.assign(AppleHomeGridCard.prototype, {
       const allowAutoHide = this._editMode && isAutoCat && isAdmin;
 
       const catHeaderAction = this._activeCat === 'lights'
-        ? `<div class="panel-hdr"><div><div class="divider-title">Lichter nach Raum</div>${allowAutoHide ? '<div class="sub-lbl">✕ blendet ein Gerät aus · 👁 blendet es wieder ein</div>' : ''}</div><button class="pill-action" data-all-lights-off="1">Alle Lichter aus</button></div>`
-        : (isAutoCat ? `<div class="panel-hdr"><div><div class="divider-title">${catDefs.find(c => c.id === this._activeCat)?.lbl || ''} nach Raum</div>${allowAutoHide ? '<div class="sub-lbl">✕ blendet ein Gerät aus · 👁 blendet es wieder ein</div>' : ''}</div><button class="theme-pill" data-clear-cat="1">Zurück</button></div>` : '');
+        ? `<div class="panel-hdr"><div><div class="divider-title">Lights by room</div>${allowAutoHide ? '<div class="sub-lbl">✕ hides a device · 👁 shows it again</div>' : ''}</div><button class="pill-action" data-all-lights-off="1">Turn all lights off</button></div>`
+        : (isAutoCat ? `<div class="panel-hdr"><div><div class="divider-title">${this._t('{category} by room', { category: this._t(catDefs.find(c => c.id === this._activeCat)?.lbl || '') })}</div>${allowAutoHide ? '<div class="sub-lbl">✕ hides a device · 👁 shows it again</div>' : ''}</div><button class="theme-pill" data-clear-cat="1">Back</button></div>` : '');
 
       const tabStatusHtml = !isAutoCat && this._activeTab !== 'all'
         ? `<div class="panel-hdr room-tab-header"><div class="divider-title">${this._esc(activeTabName)}</div>${this._renderGroupStatusHtml(activeItems, activeTabName)}</div>`
@@ -633,9 +633,9 @@ Object.assign(AppleHomeGridCard.prototype, {
               <div class="tile-media-bg" data-role="media-bg"></div>
               <div class="tile-fill" data-role="fill"></div>
               <div class="tile-media-prog" data-role="media-prog"><div></div></div>
-              ${allowEdit ? `<div class="edit-top">${tile._autoGroup ? '' : `<button class="mini-btn" data-edit-tile="${tile.id}">✎</button>`}<button class="mini-btn" data-hide-tile="${tile.id}">${hidden ? '👁' : '✕'}</button></div><div class="size-badge">${c}×${r}</div><div class="resize-handle" data-resize-id="${tile.id}">${resizeSvg}</div>` : (allowAutoHide ? `<div class="edit-top"><button class="mini-btn" data-hide-tile="${tile.id}" title="${hidden ? 'Einblenden' : 'Ausblenden'}">${hidden ? '👁' : '✕'}</button></div>` : '')}
+              ${allowEdit ? `<div class="edit-top">${tile._autoGroup ? '' : `<button class="mini-btn" data-edit-tile="${tile.id}">✎</button>`}<button class="mini-btn" data-hide-tile="${tile.id}">${hidden ? '👁' : '✕'}</button></div><div class="size-badge">${c}×${r}</div><div class="resize-handle" data-resize-id="${tile.id}">${resizeSvg}</div>` : (allowAutoHide ? `<div class="edit-top"><button class="mini-btn" data-hide-tile="${tile.id}" title="${hidden ? 'Show' : 'Hide'}">${hidden ? '👁' : '✕'}</button></div>` : '')}
               <div class="tile-badges" data-role="badges"></div>
-              <div class="tile-head"><div class="icon-circle" data-role="icon-wrap" title="Schalten"></div><div class="tile-info"><div class="mp-eyebrow" data-role="eyebrow"></div><div class="tile-name" data-role="name">${this._esc(tile.name)}</div><div class="tile-sub" data-role="sub">…</div></div>${c >= 2 && r === 1 ? extra : ''}</div>
+              <div class="tile-head"><div class="icon-circle" data-role="icon-wrap" title="Toggle"></div><div class="tile-info"><div class="mp-eyebrow" data-role="eyebrow"></div><div class="tile-name" data-role="name">${this._esc(tile.name)}</div><div class="tile-sub" data-role="sub">…</div></div>${c >= 2 && r === 1 ? extra : ''}</div>
               ${isLarge ? extra : ''}
             </div>`;
         }).join('');
@@ -656,12 +656,12 @@ Object.assign(AppleHomeGridCard.prototype, {
       ${this._getStyles()}
       <div class="wrap theme-${theme}" style="${bgStyle}">
         <div class="header">
-          <div style="display:flex;align-items:center;gap:10px;"><div class="title">${this._esc(this._config.title || 'Zuhause')}</div>${this._editMode ? `<span class="profile-tag">${this._profile}${isAdmin ? ' · Admin' : ''}</span>` : ''}</div>
+          <div style="display:flex;align-items:center;gap:10px;"><div class="title">${this._esc(this._config.title || 'Home')}</div>${this._editMode ? `<span class="profile-tag">${this._profile}${isAdmin ? ' · Admin' : ''}</span>` : ''}</div>
           <div class="hdr-right">
-            <input class="search-in" data-search-input="1" value="${this._esc(this._searchQuery)}" placeholder="🔍 Suchen…">
-            ${this._editMode ? `<button class="icon-btn active" data-toggle-edit="1">✓ Fertig</button>` : `
-              <button class="hdr-circle-btn" data-open-plus="1" title="Hinzufügen">+</button>
-              <button class="hdr-circle-btn" data-open-more="1" title="Menü">⋯</button>
+            <input class="search-in" data-search-input="1" value="${this._esc(this._searchQuery)}" placeholder="🔍 Search…">
+            ${this._editMode ? `<button class="icon-btn active" data-toggle-edit="1">✓ Done</button>` : `
+              <button class="hdr-circle-btn" data-open-plus="1" title="Add">+</button>
+              <button class="hdr-circle-btn" data-open-more="1" title="Menu">⋯</button>
             `}
           </div>
         </div>
@@ -691,7 +691,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       const box = this.shadowRoot.querySelector('[data-global-log]');
       this._fetchLogbook(null).then(items => {
         if (!box?.isConnected) return;
-        box.innerHTML = items.length ? items.map(ev => `<div class="log-row"><div><b>${this._esc(ev.name || ev.entity_id || 'System')}</b> <span class="sub-lbl">${this._esc(ev.state || ev.message || '')}</span></div><span class="sub-lbl">${new Date(ev.when).toLocaleTimeString(this._i18nLocale, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') : '<div class="sub-lbl">Keine Ereignisse.</div>';
+        box.innerHTML = items.length ? items.map(ev => `<div class="log-row"><div><b>${this._esc(ev.name || ev.entity_id || 'System')}</b> <span class="sub-lbl">${this._esc(ev.state || ev.message || '')}</span></div><span class="sub-lbl">${new Date(ev.when).toLocaleTimeString(this._i18nLocale, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') : '<div class="sub-lbl">No events.</div>';
       });
     }
   },
@@ -778,7 +778,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       ev.stopPropagation();
       this._haptic('medium');
       b.dataset.roomOff.split(',').filter(Boolean).forEach(eid => this._call(eid.split('.')[0], 'turn_off', { entity_id: eid }));
-      this._toast('Raum-Lichter aus');
+      this._toast('Room lights turned off');
     }));
     root.querySelectorAll('[data-room-vac]').forEach(b => b.addEventListener('click', ev => {
       ev.stopPropagation();
@@ -795,7 +795,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     root.querySelector('[data-new-auto]')?.addEventListener('click', () => this._openAutomationModal(null));
     root.querySelectorAll('[data-edit-auto]').forEach(b => b.addEventListener('click', () => this._openAutomationModal(b.dataset.editAuto)));
     root.querySelectorAll('[data-ha-edit-auto]').forEach(b => b.addEventListener('click', () => this._navigate(`/config/automation/edit/${b.dataset.haEditAuto}`)));
-    root.querySelectorAll('[data-run-auto]').forEach(b => b.addEventListener('click', () => { this._call('automation', 'trigger', { entity_id: b.dataset.runAuto }); this._toast('Ausgeführt'); }));
+    root.querySelectorAll('[data-run-auto]').forEach(b => b.addEventListener('click', () => { this._call('automation', 'trigger', { entity_id: b.dataset.runAuto }); this._toast('Executed'); }));
     root.querySelectorAll('[data-tog-auto]').forEach(b => b.addEventListener('click', () => { this._call('automation', 'toggle', { entity_id: b.dataset.togAuto }); b.classList.toggle('on'); }));
 
     root.querySelector('[data-new-notify]')?.addEventListener('click', () => this._openNotifyModal(''));
@@ -829,11 +829,11 @@ Object.assign(AppleHomeGridCard.prototype, {
     root.querySelector('[data-tab-bg-url]')?.addEventListener('change', e => { this._prefs.tabBg[this._activeTab] = e.target.value.trim(); this._savePrefs(); this._render(); });
 
     root.querySelector('[data-add-div]')?.addEventListener('click', () => {
-      const id = 'div_' + Date.now(); this._prefs.dividers[id] = { id, title: 'Abschnitt' };
+      const id = 'div_' + Date.now(); this._prefs.dividers[id] = { id, title: 'Section' };
       if (!Array.isArray(this._prefs.tabItems[this._activeTab])) this._prefs.tabItems[this._activeTab] = [];
       this._prefs.tabItems[this._activeTab].push(id); this._savePrefs(); this._render();
     });
-    root.querySelectorAll('[data-div-title]').forEach(inp => inp.addEventListener('change', () => { const d = this._prefs.dividers[inp.dataset.divTitle]; if (d) { d.title = inp.value || 'Abschnitt'; this._savePrefs(); } }));
+    root.querySelectorAll('[data-div-title]').forEach(inp => inp.addEventListener('change', () => { const d = this._prefs.dividers[inp.dataset.divTitle]; if (d) { d.title = inp.value || 'Section'; this._savePrefs(); } }));
     root.querySelectorAll('[data-del-div]').forEach(btn => btn.addEventListener('click', ev => {
       ev.stopPropagation(); const id = btn.dataset.delDiv; delete this._prefs.dividers[id];
       for (const k of Object.keys(this._prefs.tabItems)) this._prefs.tabItems[k] = (this._prefs.tabItems[k] || []).filter(x => x !== id);
@@ -854,7 +854,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     root.querySelectorAll('[data-hide-tile]').forEach(btn => btn.addEventListener('click', ev => {
       if (this._activeCat && (!this._editMode || !this._hass?.user?.is_admin)) return;
       ev.stopPropagation();
-      this._pushUndo('Sichtbarkeit geändert');
+      this._pushUndo('Visibility changed');
       const id = btn.dataset.hideTile;
       let hid;
       if (this._activeCat) {
@@ -870,7 +870,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         this._prefs.hiddenByTab[this._activeTab] = [...set];
       }
       this._savePrefs(); this._render();
-      if (hid) this._toast(this._activeCat ? 'Kachel ausgeblendet' : 'In diesem Tab ausgeblendet', false, () => this._undoLastEdit());
+      if (hid) this._toast(this._activeCat ? 'Tile hidden' : 'Hidden in this tab', false, () => this._undoLastEdit());
     }));
     root.querySelector('[data-toggle-picker]')?.addEventListener('click', () => { this._showTilePicker = !this._showTilePicker; this._render(); });
     root.querySelectorAll('[data-pick-tile]').forEach(btn => btn.addEventListener('click', () => {
@@ -965,7 +965,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         const r = el.getBoundingClientRect();
         const pct = Math.max(0, Math.min(100, Math.round(((clientX - r.left) / r.width) * 100)));
         if (fillEl) fillEl.style.width = `${pct}%`;
-        if (subEl) subEl.textContent = pct > 0 ? `${pct}%` : 'Aus';
+        if (subEl) subEl.textContent = pct > 0 ? `${pct}%` : 'Off';
         const now = Date.now();
         if (!commit && now - lastSend < 120) return;
         lastSend = now;
@@ -1076,7 +1076,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         ev.stopPropagation();
         this._haptic('medium');
         b.dataset.roomOff.split(',').filter(Boolean).forEach(eid => this._call(eid.split('.')[0], 'turn_off', { entity_id: eid }));
-        this._toast('Raum-Lichter aus');
+        this._toast('Room lights turned off');
       }));
       slot.querySelectorAll('[data-room-vac]').forEach(b => b.addEventListener('click', ev => {
         ev.stopPropagation();
@@ -1262,7 +1262,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         trBox.dataset.loaded = '1';
         this._fetchTrashCalendars(tile.calendars).then(evs => {
           if (!trBox.isConnected) return;
-          trBox.innerHTML = evs.length ? evs.slice(0, 3).map(e => `<div class="trash-row"><span>${this._esc(e.summary)}</span><b>${e.days === 0 ? 'Heute' : (e.days === 1 ? 'Morgen' : `in ${e.days} T.`)}</b></div>`).join('') : '<span class="sub-lbl">Keine Termine in 14 Tagen</span>';
+          trBox.innerHTML = evs.length ? evs.slice(0, 3).map(e => `<div class="trash-row"><span>${this._esc(e.summary)}</span><b>${e.days === 0 ? 'Today' : (e.days === 1 ? 'Tomorrow' : `${this._t('in {days} days', { days: e.days })}`)}</b></div>`).join('') : '<span class="sub-lbl">No events in the next 14 days</span>';
         });
       }
 
@@ -1271,7 +1271,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         const pct = tile.progress_entity ? Number(this._hass.states[tile.progress_entity]?.state || 0) : 0;
         const rem = tile.remaining_entity ? this._hass.states[tile.remaining_entity]?.state : null;
         const timeStr = rem && !['unknown', 'unavailable', 'off'].includes(rem) ? (rem.includes('T') ? new Date(rem).toLocaleTimeString(this._i18nLocale, { hour: '2-digit', minute: '2-digit' }) : rem) : '';
-        appBox.innerHTML = `${timeStr ? `<div class="sub-lbl">Fertig: ${this._esc(timeStr)}</div>` : ''}${pct > 0 ? `<div class="app-bar"><div class="app-bar-fill" style="width:${Math.min(100, pct)}%"></div></div>` : ''}`;
+        appBox.innerHTML = `${timeStr ? `<div class="sub-lbl">${this._t('Done: {value}', { value: this._esc(timeStr) })}</div>` : ''}${pct > 0 ? `<div class="app-bar"><div class="app-bar-fill" style="width:${Math.min(100, pct)}%"></div></div>` : ''}`;
       }
 
       const briSl = el.querySelector('[data-inline-bri]');
@@ -1306,7 +1306,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         if (camId) {
           vMap.dataset.vacMap = camId;
           const pic = this._hass.states[camId]?.attributes?.entity_picture;
-          if (pic && vMap.dataset.pic !== pic) { vMap.dataset.pic = pic; vMap.innerHTML = `<img src="${pic}" alt="Karte">`; }
+          if (pic && vMap.dataset.pic !== pic) { vMap.dataset.pic = pic; vMap.innerHTML = `<img src="${pic}" alt="Map">`; }
         }
       }
       const wEx = el.querySelector('[data-weather-extra]');
@@ -1326,17 +1326,17 @@ Object.assign(AppleHomeGridCard.prototype, {
     const top = Math.min(window.innerHeight - 280, r.bottom + 8);
 
     const itemsHtml = kind === 'plus' ? `
-      <button class="ctx-item" data-hm="tile">＋ Kachel hinzufügen</button>
-      <button class="ctx-item" data-hm="scene">✨ Szene erstellen</button>
-      <button class="ctx-item" data-hm="auto">⚡ Automation erstellen</button>
-      <button class="ctx-item" data-hm="notify">🔔 Mitteilung erstellen</button>
-      <button class="ctx-item" data-hm="intercom">📢 Intercom / Durchsage</button>
+      <button class="ctx-item" data-hm="tile">＋ Add tile</button>
+      <button class="ctx-item" data-hm="scene">✨ Create scene</button>
+      <button class="ctx-item" data-hm="auto">⚡ Create automation</button>
+      <button class="ctx-item" data-hm="notify">🔔 Create notification</button>
+      <button class="ctx-item" data-hm="intercom">📢 Intercom / Announcement</button>
     ` : `
-      <button class="ctx-item" data-hm="edit">✎ Ansicht bearbeiten</button>
-      <button class="ctx-item" data-hm="kiosk">${this._prefs.kiosk ? '☰ HA-Leiste zeigen' : '⛶ Vollbild / Kiosk'}</button>
-      <button class="ctx-item" data-hm="pack">⊞ Grid aufräumen</button>
-      <button class="ctx-item" data-hm="undo">↶ Rückgängig</button>
-      <div class="hdr-menu-sec">Räume</div>
+      <button class="ctx-item" data-hm="edit">✎ Edit view</button>
+      <button class="ctx-item" data-hm="kiosk">${this._prefs.kiosk ? '☰ Show HA bar' : '⛶ Fullscreen / Kiosk'}</button>
+      <button class="ctx-item" data-hm="pack">⊞ Tidy grid</button>
+      <button class="ctx-item" data-hm="undo">↶ Undo</button>
+      <div class="hdr-menu-sec">Rooms</div>
       ${this._getEffectiveTabs().filter(t => !(this._prefs.hiddenTabs || []).includes(t.id)).slice(0, 10).map(t =>
       `<button class="ctx-item" data-hm-tab="${this._esc(t.id)}">${this._activeTab === t.id && !this._activeCat ? '✓ ' : ''}${this._esc(t.name)}</button>`
     ).join('')}
