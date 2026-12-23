@@ -633,7 +633,7 @@ Object.assign(AppleHomeGridCard.prototype, {
               <div class="tile-media-bg" data-role="media-bg"></div>
               <div class="tile-fill" data-role="fill"></div>
               <div class="tile-media-prog" data-role="media-prog"><div></div></div>
-              ${allowEdit ? `<div class="edit-top">${tile._autoGroup ? '' : `<button class="mini-btn" data-edit-tile="${tile.id}">✎</button>`}<button class="mini-btn" data-hide-tile="${tile.id}">${hidden ? '👁' : '✕'}</button></div><div class="size-badge">${c}×${r}</div><div class="resize-handle" data-resize-id="${tile.id}">${resizeSvg}</div>` : (allowAutoHide ? `<div class="edit-top"><button class="mini-btn" data-hide-tile="${tile.id}" title="${hidden ? 'Show' : 'Hide'}">${hidden ? '👁' : '✕'}</button></div>` : '')}
+              ${allowEdit ? `<div class="edit-top"><button class="mini-btn" data-edit-tile="${tile.id}">✎</button><button class="mini-btn" data-hide-tile="${tile.id}">${hidden ? '👁' : '✕'}</button></div><div class="size-badge">${c}×${r}</div><div class="resize-handle" data-resize-id="${tile.id}">${resizeSvg}</div>` : (allowAutoHide ? `<div class="edit-top"><button class="mini-btn" data-hide-tile="${tile.id}" title="${hidden ? 'Show' : 'Hide'}">${hidden ? '👁' : '✕'}</button></div>` : '')}
               <div class="tile-badges" data-role="badges"></div>
               <div class="tile-head"><div class="icon-circle" data-role="icon-wrap" title="Toggle"></div><div class="tile-info"><div class="mp-eyebrow" data-role="eyebrow"></div><div class="tile-name" data-role="name">${this._esc(tile.name)}</div><div class="tile-sub" data-role="sub">…</div></div>${c >= 2 && r === 1 ? extra : ''}</div>
               ${isLarge ? extra : ''}
@@ -851,27 +851,53 @@ Object.assign(AppleHomeGridCard.prototype, {
     root.querySelector('[data-auto-discover]')?.addEventListener('click', () => this._autoDiscoverFromHA());
     root.querySelector('[data-export-import]')?.addEventListener('click', () => this._openExportImportModal());
     root.querySelectorAll('[data-edit-tile]').forEach(btn => btn.addEventListener('click', ev => { ev.stopPropagation(); this._openTileEditor(tileMap[btn.dataset.editTile]); }));
-    root.querySelectorAll('[data-hide-tile]').forEach(btn => btn.addEventListener('click', ev => {
-      if (this._activeCat && (!this._editMode || !this._hass?.user?.is_admin)) return;
-      ev.stopPropagation();
-      this._pushUndo('Visibility changed');
-      const id = btn.dataset.hideTile;
-      let hid;
-      if (this._activeCat) {
-        const set = new Set(this._prefs.hidden || []);
-        hid = !set.has(id);
-        hid ? set.add(id) : set.delete(id);
-        this._prefs.hidden = [...set];
-      } else {
-        if (!this._prefs.hiddenByTab) this._prefs.hiddenByTab = {};
-        const set = new Set(this._prefs.hiddenByTab[this._activeTab] || []);
-        hid = !set.has(id);
-        hid ? set.add(id) : set.delete(id);
-        this._prefs.hiddenByTab[this._activeTab] = [...set];
-      }
-      this._savePrefs(); this._render();
-      if (hid) this._toast(this._activeCat ? 'Tile hidden' : 'Hidden in this tab', false, () => this._undoLastEdit());
-    }));
+    root.querySelectorAll('[data-hide-tile]').forEach(btn => {
+      let delTimer = null, delFired = false;
+      btn.addEventListener('pointerdown', ev => {
+        if (this._activeCat) return;
+        ev.stopPropagation();
+        delFired = false;
+        delTimer = setTimeout(() => {
+          delFired = true;
+          const id = btn.dataset.hideTile;
+          this._pushUndo('Tile deleted');
+          this._prefs.customTiles[id] = { _deleted: true };
+          for (const k of Object.keys(this._prefs.tabItems)) {
+            this._prefs.tabItems[k] = (this._prefs.tabItems[k] || []).filter(x => x !== id);
+          }
+          this._haptic('warning');
+          this._savePrefs();
+          this._render();
+          this._toast('Tile deleted', false, () => this._undoLastEdit());
+        }, 650);
+      });
+      const cancelDel = () => clearTimeout(delTimer);
+      btn.addEventListener('pointerup', cancelDel);
+      btn.addEventListener('pointerleave', cancelDel);
+      btn.addEventListener('pointercancel', cancelDel);
+      btn.addEventListener('click', ev => {
+        if (delFired) { ev.stopPropagation(); return; }
+        if (this._activeCat && (!this._editMode || !this._hass?.user?.is_admin)) return;
+        ev.stopPropagation();
+        this._pushUndo('Visibility changed');
+        const id = btn.dataset.hideTile;
+        let hid;
+        if (this._activeCat) {
+          const set = new Set(this._prefs.hidden || []);
+          hid = !set.has(id);
+          hid ? set.add(id) : set.delete(id);
+          this._prefs.hidden = [...set];
+        } else {
+          if (!this._prefs.hiddenByTab) this._prefs.hiddenByTab = {};
+          const set = new Set(this._prefs.hiddenByTab[this._activeTab] || []);
+          hid = !set.has(id);
+          hid ? set.add(id) : set.delete(id);
+          this._prefs.hiddenByTab[this._activeTab] = [...set];
+        }
+        this._savePrefs(); this._render();
+        if (hid) this._toast(this._activeCat ? 'Tile hidden' : 'Hidden in this tab', false, () => this._undoLastEdit());
+      })
+    });
     root.querySelector('[data-toggle-picker]')?.addEventListener('click', () => { this._showTilePicker = !this._showTilePicker; this._render(); });
     root.querySelectorAll('[data-pick-tile]').forEach(btn => btn.addEventListener('click', () => {
       const tid = btn.dataset.pickTile, list = this._prefs.tabItems[this._activeTab] || [];
@@ -952,8 +978,8 @@ Object.assign(AppleHomeGridCard.prototype, {
 
       const dom = tile.entity ? tile.entity.split('.')[0] : null;
       const canSlide = !tile.pin && !tile.confirm && (
-        dom === 'light' ||
-        (Array.isArray(tile.entities) && tile.entities.some(e => e.startsWith('light.'))) ||
+        (dom === 'light' && this._isLightDimmable(tile.entity)) ||
+        (Array.isArray(tile.entities) && tile.entities.some(e => e.startsWith('light.') && this._isLightDimmable(e))) ||
         (dom === 'cover' && this._hass?.states[tile.entity]?.attributes?.current_position != null) ||
         (dom === 'fan' && (Number(this._hass?.states[tile.entity]?.attributes?.supported_features || 0) & 1) !== 0)
       );
@@ -1296,6 +1322,21 @@ Object.assign(AppleHomeGridCard.prototype, {
       if (attrBox && tile.entity) {
         const attrs = this._hass.states[tile.entity]?.attributes || {};
         attrBox.innerHTML = (tile.display_attributes || []).map(k => `<div class="attr-row"><span>${this._esc(k)}</span><b>${this._esc(attrs[k] ?? '–')}</b></div>`).join('');
+      }
+      const grpSens = el.querySelector('[data-group-sensors]');
+      if (grpSens && Array.isArray(tile.entities)) {
+        grpSens.innerHTML = tile.entities.slice(0, 6).map(eid => {
+          const s = this._hass.states[eid];
+          const nm = s?.attributes?.friendly_name || eid.split('.')[1];
+          const u = s?.attributes?.unit_of_measurement || '';
+          const num = Number(s?.state);
+          const isPct = u === '%' && !Number.isNaN(num);
+          const pct = isPct ? Math.max(0, Math.min(100, Math.round(num))) : 0;
+          return `<div class="attr-row" style="flex-direction:column;align-items:stretch;gap:3px;">
+            <div style="display:flex;justify-content:space-between;gap:6px;"><span>${this._esc(nm)}</span><b>${this._esc(this._formatState(s) || '–')}</b></div>
+            ${isPct ? `<div class="app-bar" style="margin-top:0;"><div class="app-bar-fill" style="width:${pct}%"></div></div>` : ''}
+          </div>`;
+        }).join('');
       }
       const pMap = el.querySelector('[data-person-map]');
       if (pMap) this._mountHaMap(pMap, pMap.dataset.personMap, false);

@@ -1316,7 +1316,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     const close = () => { tileEl?.classList.remove('ctx-popped'); bg.remove(); };
 
     const st = tile.entity ? this._hass?.states[tile.entity] : null;
-    const isLight = tile.entity?.startsWith('light.') && st;
+    const isLight = tile.entity?.startsWith('light.') && st && this._isLightDimmable(tile.entity);
     const curBri = isLight && st.state === 'on' ? Math.round(((st.attributes?.brightness ?? 255) / 255) * 100) : 0;
     const menuW = 220, menuH = isLight ? 290 : 230;
     const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, x - menuW / 2));
