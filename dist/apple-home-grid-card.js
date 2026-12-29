@@ -1806,7 +1806,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (!this._hass) return;
     if (Array.isArray(tile.entities) && tile.entities.length) {
       const ctrl = tile.entities.filter(e => this._isControllableDomain(e.split('.')[0]));
-      if (!ctrl.length) { this._openModal(tile); return; }
+      if (!ctrl.length) { this._openModal(tile, true); return; }
       const anyOn = ctrl.some(e => ['on', 'open', 'unlocked', 'playing', 'heat'].includes(this._hass.states[e]?.state));
       ctrl.forEach(e => {
         const d = e.split('.')[0];
@@ -5777,12 +5777,14 @@ Object.assign(AppleHomeGridCard.prototype, {
     this.shadowRoot.appendChild(modal);
   },
 
-  _openModal(tile) {
-    if (tile.force_navigate && tile.tap_action?.navigation_path) { this._runAction(tile.tap_action, tile.entity); return; }
-    if (tile.tap_action?.action === 'toggle') { this._guardAction(tile, () => this._toggleTile(tile)); return; }
-    if (tile.tap_action?.action === 'more-info' && tile.entity && !(Array.isArray(tile.series) && tile.series.length)) {
-      this._fire('hass-more-info', { entityId: tile.entity });
-      return;
+  _openModal(tile, forcePopup = false) {
+    if (!forcePopup) {
+      if (tile.force_navigate && tile.tap_action?.navigation_path) { this._runAction(tile.tap_action, tile.entity); return; }
+      if (tile.tap_action?.action === 'toggle') { this._guardAction(tile, () => this._toggleTile(tile)); return; }
+      if (tile.tap_action?.action === 'more-info' && tile.entity && !(Array.isArray(tile.series) && tile.series.length)) {
+        this._fire('hass-more-info', { entityId: tile.entity });
+        return;
+      }
     }
     this._activeModalTile = tile;
     this._modalTab = 'control';

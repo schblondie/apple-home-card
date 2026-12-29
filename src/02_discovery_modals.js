@@ -1588,12 +1588,14 @@ Object.assign(AppleHomeGridCard.prototype, {
     this.shadowRoot.appendChild(modal);
   },
 
-  _openModal(tile) {
-    if (tile.force_navigate && tile.tap_action?.navigation_path) { this._runAction(tile.tap_action, tile.entity); return; }
-    if (tile.tap_action?.action === 'toggle') { this._guardAction(tile, () => this._toggleTile(tile)); return; }
-    if (tile.tap_action?.action === 'more-info' && tile.entity && !(Array.isArray(tile.series) && tile.series.length)) {
-      this._fire('hass-more-info', { entityId: tile.entity });
-      return;
+  _openModal(tile, forcePopup = false) {
+    if (!forcePopup) {
+      if (tile.force_navigate && tile.tap_action?.navigation_path) { this._runAction(tile.tap_action, tile.entity); return; }
+      if (tile.tap_action?.action === 'toggle') { this._guardAction(tile, () => this._toggleTile(tile)); return; }
+      if (tile.tap_action?.action === 'more-info' && tile.entity && !(Array.isArray(tile.series) && tile.series.length)) {
+        this._fire('hass-more-info', { entityId: tile.entity });
+        return;
+      }
     }
     this._activeModalTile = tile;
     this._modalTab = 'control';
