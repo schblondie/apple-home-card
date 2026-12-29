@@ -1464,9 +1464,11 @@ Object.assign(AppleHomeGridCard.prototype, {
     const map = this._tileMap();
     const temps = [], hums = [], onLightEntities = [];
     let openSec = 0, activeMedia = 0;
+    const hideScope = this._activeCat ? null : this._activeTab;
     for (const id of tileIds) {
       const t = map[id];
       if (!t) continue;
+      if (this._activeCat ? this._isCatTileHidden(t) : this._isTileHidden(id, hideScope)) continue;
       const st = t.entity ? this._hass?.states[t.entity] : null;
       const dom = t.entity ? t.entity.split('.')[0] : '';
       const dc = st?.attributes?.device_class || '';

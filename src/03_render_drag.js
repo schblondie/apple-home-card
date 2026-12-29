@@ -582,7 +582,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     let mainHtml = '', sections = [];
 
     if (this._activeCat === 'cameras') {
-      const cams = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('camera.')) : [];
+      const cams = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('camera.') && !this._isEntityHiddenInHA(s.entity_id) && !this._isTileHidden(s.entity_id)) : [];
       mainHtml = `<div class="panel-hdr"><div class="divider-title">${this._t('Cameras ({count})', { count: cams.length })}</div><button class="theme-pill" data-refresh-cams="1">↻ Refresh</button></div>
         <div class="cam-grid">${cams.map(c => {
         const pic = c.attributes?.entity_picture || '', fn = c.attributes?.friendly_name || c.entity_id;
@@ -591,7 +591,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     } else if (this._activeCat === 'logbook') {
       mainHtml = `<div class="panel-hdr"><div class="divider-title">Activity log (24h)</div><button class="theme-pill" data-reload-log="1">↻ Reload</button></div><div class="log-list" data-global-log="1"><div class="sub-lbl">Loading…</div></div>`;
     } else if (this._activeCat === 'automations') {
-      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.')).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
+      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id)).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
       mainHtml = `
         <div class="panel-hdr"><div class="divider-title">${this._t('Automations ({count})', { count: autos.length })}</div><div style="display:flex;gap:8px;"><button class="theme-pill" data-open-ha-autos="1">⚙️ HA list</button><button class="pill-action on" data-new-auto="1">+ New automation</button></div></div>
         <div class="auto-list">${autos.map(a => {
@@ -637,12 +637,12 @@ Object.assign(AppleHomeGridCard.prototype, {
 
       const hideScope = isAutoCat ? null : this._activeTab;
       const sectionsHtml = sections.map((sec, sIdx) => {
-        const visibleIds = sec.items.filter(tid => tileMap[tid] && (allowEdit || allowAutoHide || !this._isTileHidden(tid, hideScope)));
+        const visibleIds = sec.items.filter(tid => tileMap[tid] && (allowEdit || allowAutoHide || !(isAutoCat ? this._isCatTileHidden(tileMap[tid]) : this._isTileHidden(tid, hideScope))));
         const posMap = isAutoCat ? null : this._resolveSectionPositions(this._activeTab, visibleIds, tileMap, maxCols);
 
         const tilesHtml = visibleIds.map(tid => {
           const tile = tileMap[tid];
-          const hidden = this._isTileHidden(tile.id, hideScope);
+          const hidden = isAutoCat ? this._isCatTileHidden(tile) : this._isTileHidden(tile.id, hideScope);
           const sz = isAutoCat ? { c: 1, r: 1 } : this._getTileSize(tile);
           const c = Math.min(sz.c, maxCols), r = sz.r, isLarge = c >= 2 && r >= 2, isXl = c >= 3 || r >= 3;
           const pos = posMap?.[tid];
@@ -909,11 +909,27 @@ Object.assign(AppleHomeGridCard.prototype, {
         const id = btn.dataset.hideTile;
         let hid;
         if (this._activeCat) {
-          const set = new Set(this._prefs.hidden || []);
-          hid = !set.has(id);
-          hid ? set.add(id) : set.delete(id);
-          this._prefs.hidden = [...set];
-        } else {
+        const t = tileMap[id];
+        const wasHidden = t ? this._isCatTileHidden(t) : this._isTileHidden(id);
+        const set = new Set(this._prefs.hidden || []);
+        hid = !wasHidden;
+        hid ? set.add(id) : set.delete(id);
+        this._prefs.hidden = [...set];
+        if (!hid && t) {
+          const areaId = this._getTileAreaId(t);
+          if (areaId) {
+            const areaTab = `area_${areaId}`;
+            const slug = t.entity ? t.entity.replace(/[^a-zA-Z0-9_]/g, '_') : null;
+            const rmSet = new Set([id, ...(slug ? [`main_${slug}`, `auto_${slug}`] : [])]);
+            if (Array.isArray(this._prefs.hiddenByTab?.[areaTab])) {
+              this._prefs.hiddenByTab[areaTab] = this._prefs.hiddenByTab[areaTab].filter(x => !rmSet.has(x));
+            }
+            if (Array.isArray(this._prefs.removedByTab?.[areaTab])) {
+              this._prefs.removedByTab[areaTab] = this._prefs.removedByTab[areaTab].filter(x => !rmSet.has(x));
+            }
+          }
+        }
+      } else {
           if (!this._prefs.hiddenByTab) this._prefs.hiddenByTab = {};
           const set = new Set(this._prefs.hiddenByTab[this._activeTab] || []);
           hid = !set.has(id);

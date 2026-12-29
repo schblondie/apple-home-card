@@ -1470,9 +1470,11 @@ Object.assign(AppleHomeGridCard.prototype, {
     const map = this._tileMap();
     const temps = [], hums = [], onLightEntities = [];
     let openSec = 0, activeMedia = 0;
+    const hideScope = this._activeCat ? null : this._activeTab;
     for (const id of tileIds) {
       const t = map[id];
       if (!t) continue;
+      if (this._activeCat ? this._isCatTileHidden(t) : this._isTileHidden(id, hideScope)) continue;
       const st = t.entity ? this._hass?.states[t.entity] : null;
       const dom = t.entity ? t.entity.split('.')[0] : '';
       const dc = st?.attributes?.device_class || '';
@@ -4665,26 +4667,66 @@ Object.assign(AppleHomeGridCard.prototype, {
     return catKey ? categoryTiles.filter(t => this._tileCategory(t) === catKey) : combined;
   },
 
+  _isEntityHiddenInHA(eid) {
+    if (!eid || !this._hass) return false;
+    const re = this._hass.entities?.[eid];
+    return Boolean(re?.disabled_by || re?.hidden_by);
+  },
+
+  _isCatTileHidden(tile) {
+    if (!tile) return true;
+    if (this._isTileHidden(tile.id)) return true;
+    if (tile.entity && !Array.isArray(tile.entities) && this._isEntityHiddenInHA(tile.entity)) return true;
+    const areaId = this._getTileAreaId(tile);
+    if (areaId) {
+      const areaTab = `area_${areaId}`;
+      const tabHidden = this._prefs.hiddenByTab?.[areaTab] || [];
+      const tabRemoved = this._prefs.removedByTab?.[areaTab] || [];
+      const slug = tile.entity ? tile.entity.replace(/[^a-zA-Z0-9_]/g, '_') : null;
+      const candIds = [tile.id, ...(slug ? [`main_${slug}`, `auto_${slug}`] : [])];
+      if (candIds.some(cid => tabHidden.includes(cid) || tabRemoved.includes(cid))) return true;
+    }
+    return false;
+  },
+
   _getCategorySummary() {
     const tiles = this._getCategoryTiles();
+    const seenLights = new Set(), seenClimate = new Set(), seenSec = new Set(), seenMedia = new Set();
     let lightsOn = 0, heating = 0, temps = [], secOpen = 0, mediaOn = 0;
     for (const t of tiles) {
+      if (this._isCatTileHidden(t) || !this._getTileAreaId(t)) continue;
       const cat = this._tileCategory(t), ev = this._evalTile(t);
-      if (cat === 'lights') lightsOn += Array.isArray(t.entities) ? t.entities.filter(e => this._hass?.states[e]?.state === 'on').length : (ev.active ? 1 : 0);
-      else if (cat === 'climate') {
+      const key = t.entity || t.id;
+      if (cat === 'lights') {
+        const list = Array.isArray(t.entities) ? t.entities : (t.entity ? [t.entity] : []);
+        for (const eid of list) {
+          if (seenLights.has(eid) || this._isEntityHiddenInHA(eid)) continue;
+          seenLights.add(eid);
+          if (this._hass?.states[eid]?.state === 'on') lightsOn++;
+        }
+      } else if (cat === 'climate') {
+        if (seenClimate.has(key)) continue;
+        seenClimate.add(key);
         const cur = Number(this._hass?.states[t.entity]?.attributes?.current_temperature);
         if (!Number.isNaN(cur)) temps.push(cur);
         if (t.entity?.startsWith('climate.') && ev.active) heating++;
-      } else if (cat === 'security' && ev.active) secOpen++;
-      else if (cat === 'media' && ev.active) mediaOn++;
+      } else if (cat === 'security') {
+        if (seenSec.has(key)) continue;
+        seenSec.add(key);
+        if (ev.active) secOpen++;
+      } else if (cat === 'media') {
+        if (seenMedia.has(key)) continue;
+        seenMedia.add(key);
+        if (ev.active) mediaOn++;
+      }
     }
     const tempStr = temps.length ? (Math.min(...temps) === Math.max(...temps) ? `${Math.min(...temps).toFixed(1)}°` : `${Math.min(...temps).toFixed(0)}–${Math.max(...temps).toFixed(0)}°`) : '–';
     const states = this._hass ? Object.values(this._hass.states) : [];
-    const autos = states.filter(s => s.entity_id.startsWith('automation.'));
-    const cams = states.filter(s => s.entity_id.startsWith('camera.'));
+    const autos = states.filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id));
+    const cams = states.filter(s => s.entity_id.startsWith('camera.') && !this._isEntityHiddenInHA(s.entity_id) && !this._isTileHidden(s.entity_id));
     const myNotifies = this._getNotificationAutomations(false).length + this._getProxyNotifyRules(false).length;
     return {
-      lights: lightsOn > 0 ? `${lightsOn} an` : 'All off', lightsActive: lightsOn > 0,
+      lights: lightsOn > 0 ? this._t('{value} on', { value: lightsOn }) : 'All off', lightsActive: lightsOn > 0,
       climate: heating > 0 ? this._t('{temp} \u00B7 {count} heating', { temp: tempStr, count: heating }) : tempStr, climateActive: heating > 0,
       security: secOpen > 0 ? this._t('{value} open', { value: secOpen }) : 'Secure', securityActive: secOpen > 0,
       media: mediaOn > 0 ? this._t('{value} active', { value: mediaOn }) : 'Off', mediaActive: mediaOn > 0,
@@ -4695,12 +4737,14 @@ Object.assign(AppleHomeGridCard.prototype, {
   },
 
   _allLightsOff() {
-    for (const t of this._allTiles()) {
-      if (this._tileCategory(t) !== 'lights') continue;
+    const targets = new Set();
+    for (const t of this._getCategoryTiles('lights')) {
+      if (this._isCatTileHidden(t) || !this._getTileAreaId(t)) continue;
       (Array.isArray(t.entities) ? t.entities : (t.entity ? [t.entity] : [])).forEach(eid => {
-        if (this._hass?.states[eid]?.state === 'on') this._call(eid.split('.')[0], 'turn_off', { entity_id: eid });
+        if (!this._isEntityHiddenInHA(eid) && this._hass?.states[eid]?.state === 'on') targets.add(eid);
       });
     }
+    targets.forEach(eid => this._call(eid.split('.')[0], 'turn_off', { entity_id: eid }));
     this._toast('All lights turned off');
   },
 
@@ -4729,7 +4773,7 @@ Object.assign(AppleHomeGridCard.prototype, {
   _buildRoomGroupedSections(catKey) {
     const groups = new Map();
     for (const tile of this._getCategoryTiles(catKey)) {
-      if (this._prefs.hidden.includes(tile.id) && !(this._editMode && this._hass?.user?.is_admin)) continue;
+      if (this._isCatTileHidden(tile) && !(this._editMode && this._hass?.user?.is_admin)) continue;
       if (!this._getTileAreaId(tile)) continue;
       const room = this._getAreaName(tile);
       if (!groups.has(room)) groups.set(room, []);
@@ -9178,7 +9222,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     let mainHtml = '', sections = [];
 
     if (this._activeCat === 'cameras') {
-      const cams = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('camera.')) : [];
+      const cams = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('camera.') && !this._isEntityHiddenInHA(s.entity_id) && !this._isTileHidden(s.entity_id)) : [];
       mainHtml = `<div class="panel-hdr"><div class="divider-title">${this._t('Cameras ({count})', { count: cams.length })}</div><button class="theme-pill" data-refresh-cams="1">↻ Refresh</button></div>
         <div class="cam-grid">${cams.map(c => {
         const pic = c.attributes?.entity_picture || '', fn = c.attributes?.friendly_name || c.entity_id;
@@ -9187,7 +9231,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     } else if (this._activeCat === 'logbook') {
       mainHtml = `<div class="panel-hdr"><div class="divider-title">Activity log (24h)</div><button class="theme-pill" data-reload-log="1">↻ Reload</button></div><div class="log-list" data-global-log="1"><div class="sub-lbl">Loading…</div></div>`;
     } else if (this._activeCat === 'automations') {
-      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.')).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
+      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id)).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
       mainHtml = `
         <div class="panel-hdr"><div class="divider-title">${this._t('Automations ({count})', { count: autos.length })}</div><div style="display:flex;gap:8px;"><button class="theme-pill" data-open-ha-autos="1">⚙️ HA list</button><button class="pill-action on" data-new-auto="1">+ New automation</button></div></div>
         <div class="auto-list">${autos.map(a => {
@@ -9233,12 +9277,12 @@ Object.assign(AppleHomeGridCard.prototype, {
 
       const hideScope = isAutoCat ? null : this._activeTab;
       const sectionsHtml = sections.map((sec, sIdx) => {
-        const visibleIds = sec.items.filter(tid => tileMap[tid] && (allowEdit || allowAutoHide || !this._isTileHidden(tid, hideScope)));
+        const visibleIds = sec.items.filter(tid => tileMap[tid] && (allowEdit || allowAutoHide || !(isAutoCat ? this._isCatTileHidden(tileMap[tid]) : this._isTileHidden(tid, hideScope))));
         const posMap = isAutoCat ? null : this._resolveSectionPositions(this._activeTab, visibleIds, tileMap, maxCols);
 
         const tilesHtml = visibleIds.map(tid => {
           const tile = tileMap[tid];
-          const hidden = this._isTileHidden(tile.id, hideScope);
+          const hidden = isAutoCat ? this._isCatTileHidden(tile) : this._isTileHidden(tile.id, hideScope);
           const sz = isAutoCat ? { c: 1, r: 1 } : this._getTileSize(tile);
           const c = Math.min(sz.c, maxCols), r = sz.r, isLarge = c >= 2 && r >= 2, isXl = c >= 3 || r >= 3;
           const pos = posMap?.[tid];
@@ -9505,11 +9549,27 @@ Object.assign(AppleHomeGridCard.prototype, {
         const id = btn.dataset.hideTile;
         let hid;
         if (this._activeCat) {
-          const set = new Set(this._prefs.hidden || []);
-          hid = !set.has(id);
-          hid ? set.add(id) : set.delete(id);
-          this._prefs.hidden = [...set];
-        } else {
+        const t = tileMap[id];
+        const wasHidden = t ? this._isCatTileHidden(t) : this._isTileHidden(id);
+        const set = new Set(this._prefs.hidden || []);
+        hid = !wasHidden;
+        hid ? set.add(id) : set.delete(id);
+        this._prefs.hidden = [...set];
+        if (!hid && t) {
+          const areaId = this._getTileAreaId(t);
+          if (areaId) {
+            const areaTab = `area_${areaId}`;
+            const slug = t.entity ? t.entity.replace(/[^a-zA-Z0-9_]/g, '_') : null;
+            const rmSet = new Set([id, ...(slug ? [`main_${slug}`, `auto_${slug}`] : [])]);
+            if (Array.isArray(this._prefs.hiddenByTab?.[areaTab])) {
+              this._prefs.hiddenByTab[areaTab] = this._prefs.hiddenByTab[areaTab].filter(x => !rmSet.has(x));
+            }
+            if (Array.isArray(this._prefs.removedByTab?.[areaTab])) {
+              this._prefs.removedByTab[areaTab] = this._prefs.removedByTab[areaTab].filter(x => !rmSet.has(x));
+            }
+          }
+        }
+      } else {
           if (!this._prefs.hiddenByTab) this._prefs.hiddenByTab = {};
           const set = new Set(this._prefs.hiddenByTab[this._activeTab] || []);
           hid = !set.has(id);
