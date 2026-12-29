@@ -553,6 +553,15 @@
                      "Label (e.g. Netflix)":  "Name (z.B. Netflix)",
                      "Source / App / Cmd":  "Quelle / App / Befehl",
                      "▶ Preview":  "▶ Vorschau",
-                     "■ Stop":  "■ Stopp"
+                     "■ Stop":  "■ Stopp",
+                     "Room cleaning schedules":  "Raumreinigungs-Zeitpläne",
+                     "No cleaning schedules yet.":  "Noch keine Reinigungspläne.",
+                     "+ Add schedule":  "+ Zeitplan hinzufügen",
+                     "Whole home (no rooms selected)":  "Ganzes Zuhause (keine Räume gewählt)",
+                     "Whole home":  "Ganzes Zuhause",
+                     "Vacuum schedule saved":  "Reinigungsplan gespeichert",
+                     "Only when everyone is away":  "Nur wenn niemand zuhause ist",
+                     "Cancel if home":  "Abbrechen wenn zuhause",
+                     "Wait until away":  "Warten bis abwesend"
                  }
 }

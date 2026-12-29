@@ -553,6 +553,15 @@
                      "Label (e.g. Netflix)":  "Label (e.g. Netflix)",
                      "Source / App / Cmd":  "Source / App / Cmd",
                      "▶ Preview":  "▶ Preview",
-                     "■ Stop":  "■ Stop"
+                     "■ Stop":  "■ Stop",
+                     "Room cleaning schedules":  "Room cleaning schedules",
+                     "No cleaning schedules yet.":  "No cleaning schedules yet.",
+                     "+ Add schedule":  "+ Add schedule",
+                     "Whole home (no rooms selected)":  "Whole home (no rooms selected)",
+                     "Whole home":  "Whole home",
+                     "Vacuum schedule saved":  "Vacuum schedule saved",
+                     "Only when everyone is away":  "Only when everyone is away",
+                     "Cancel if home":  "Cancel if home",
+                     "Wait until away":  "Wait until away"
                  }
 }

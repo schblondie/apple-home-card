@@ -122,24 +122,58 @@ Object.assign(AppleHomeGridCard.prototype, {
     return ['light', 'switch', 'input_boolean', 'fan', 'automation', 'media_player', 'climate', 'cover', 'lock'].includes(dom);
   },
 
+  _commonMediaApps() {
+    return {
+      'com.netflix.ninja': 'Netflix',
+      'com.amazon.amazonvideo.livingroom': 'Prime Video',
+      'com.google.android.youtube.tv': 'YouTube',
+      'com.google.android.youtube.tvkids': 'YouTube Kids',
+      'com.teamsmart.videomanager.tv': 'SmartTube',
+      'com.disney.disneyplus': 'Disney+',
+      'com.crunchyroll.crunchyroid': 'Crunchyroll',
+      'com.spotify.tv.android': 'Spotify',
+      'com.plexapp.android': 'Plex',
+      'org.jellyfin.androidtv': 'Jellyfin',
+      'de.telekom.magentatv.tv': 'MagentaTV',
+      'com.apple.atve.androidtv.appletv': 'Apple TV',
+      'tv.twitch.android.app': 'Twitch',
+      'com.dazn': 'DAZN',
+      'de.swr.avp.ard.tv': 'ARD Mediathek',
+      'com.zdf.android.mediathek': 'ZDF Mediathek',
+      'de.prosiebensat1digital.seventv': 'Joyn',
+      'de.cbc.tvnow.firetv': 'RTL+',
+      'de.exaring.waipu.firetv.live': 'waipu.tv',
+      'tv.pluto.android': 'Pluto TV',
+      'com.cbs.ott': 'Paramount+',
+      'com.hbo.hbonow': 'Max',
+      'org.xbmc.kodi': 'Kodi'
+    };
+  },
+
+  _formatAppName(raw) {
+    if (!raw) return '';
+    const key = String(raw).trim();
+    return this._commonMediaApps()[key] || key;
+  },
+
   _resolveMediaState(entityId) {
     const st = entityId ? this._hass?.states?.[entityId] : null;
     if (!st) return null;
-    if (st.state === 'playing' || st.state === 'buffering') return st;
     const reg = this._hass?.entities || {};
     const devId = reg[entityId]?.device_id;
-    if (devId) {
-      const sibs = Object.keys(this._hass.states || {})
-        .filter(eid => eid !== entityId && eid.startsWith('media_player.') && !reg[eid]?.disabled_by && reg[eid]?.device_id === devId)
-        .map(eid => this._hass.states[eid])
-        .filter(Boolean);
-      const playing = sibs.find(s => s.state === 'playing' || s.state === 'buffering');
-      if (playing) return playing;
-      const paused = sibs.find(s => s.state === 'paused' && (s.attributes?.media_title || s.attributes?.app_name));
-      if (paused && ['idle', 'standby', 'off', 'on'].includes(st.state)) return paused;
-      const withMeta = sibs.find(s => s.state !== 'off' && s.state !== 'unavailable' && s.attributes?.media_title);
-      if (withMeta && !st.attributes?.media_title) return withMeta;
-    }
+    const sibs = devId
+      ? Object.keys(this._hass.states || {})
+          .filter(eid => eid !== entityId && eid.startsWith('media_player.') && !reg[eid]?.disabled_by && reg[eid]?.device_id === devId)
+          .map(eid => this._hass.states[eid])
+          .filter(Boolean)
+      : [];
+    const all = [st, ...sibs];
+    const playing = all.find(s => s.state === 'playing' || s.state === 'buffering');
+    if (playing) return playing;
+    const activeWithApp = all
+      .filter(s => !['off', 'unavailable', 'unknown'].includes(s.state) && (s.attributes?.media_title || s.attributes?.app_name || s.attributes?.app_id))
+      .sort((a, b) => Date.parse(b.last_changed || 0) - Date.parse(a.last_changed || 0));
+    if (activeWithApp.length) return activeWithApp[0];
     return st;
   },
 
@@ -283,7 +317,8 @@ Object.assign(AppleHomeGridCard.prototype, {
       const mst = this._resolveMediaState(tile.entity) || st;
       const showMedia = this._hasFreshMedia(mst, tile);
       active = showMedia || mst.state === 'on' || st.state === 'on';
-      const app = (tile.app_entity ? hass.states[tile.app_entity]?.state : null) || mst.attributes.app_name || st.attributes.app_name || null;
+      const rawApp = (tile.app_entity ? hass.states[tile.app_entity]?.state : null) || mst.attributes.app_name || mst.attributes.app_id || st.attributes.app_name || st.attributes.app_id || null;
+      const app = rawApp ? this._formatAppName(rawApp) : null;
       const title = mst.attributes.media_title || st.attributes.media_title || '';
       const artist = mst.attributes.media_artist || st.attributes.media_artist || '';
       const stateLbl = { off: 'Off', idle: 'Inactive', standby: 'Standby', paused: 'Paused', on: 'On', playing: 'Playing' }[mst.state] || mst.state;
@@ -1057,6 +1092,11 @@ Object.assign(AppleHomeGridCard.prototype, {
   _mountSchedulerTab(container, entityId) {
     if (!container || !entityId || !this._hass) return;
 
+    if (entityId.startsWith('vacuum.')) {
+      this._mountVacuumScheduler(container, entityId);
+      return;
+    }
+
     if (!this._isUniversalSchedulerInstalled()) {
       container.innerHTML = `
         <div class="center-col" style="padding:20px 10px;text-align:center;">
@@ -1297,6 +1337,207 @@ Object.assign(AppleHomeGridCard.prototype, {
     const hasSched = Boolean(existingCfg && (existingCfg.graphs?.length || existingCfg.points?.length));
     if (!hasSched) renderEmpty();
     else renderEditor();
+  },
+
+  async _mountVacuumScheduler(container, entityId) {
+    if (!container || !entityId || !this._hass) return;
+    container.innerHTML = '<div class="sub-lbl" style="padding:12px;text-align:center;">Loading schedule…</div>';
+
+    const tile = this._activeModalTile?.entity === entityId ? this._activeModalTile : { entity: entityId };
+    const st = this._hass.states[entityId];
+    const re = this._hass.entities?.[entityId];
+    const cleanAreaFeature = 1 << 14;
+    const features = Number(st?.attributes?.supported_features ?? re?.supported_features ?? 0);
+    const supportsCleanArea = (features & cleanAreaFeature) !== 0;
+
+    let rooms = [];
+    if (supportsCleanArea) {
+      let mapping = this._vacAreaMapCache?.[entityId]?.mapping ?? re?.options?.vacuum?.area_mapping;
+      if (!mapping) {
+        try {
+          const entry = await this._hass.callWS({ type: 'config/entity_registry/get', entity_id: entityId });
+          mapping = entry?.options?.vacuum?.area_mapping || null;
+          if (!this._vacAreaMapCache) this._vacAreaMapCache = {};
+          this._vacAreaMapCache[entityId] = { loading: false, mapping };
+        } catch { }
+      }
+      if (!container.isConnected) return;
+      const areas = this._hass.areas || {};
+      const areaIds = mapping
+        ? Object.entries(mapping).filter(([, v]) => !Array.isArray(v) || v.length).map(([k]) => k)
+        : Object.keys(areas);
+      rooms = areaIds
+        .map(aid => ({ id: aid, name: areas[aid]?.name || aid }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } else {
+      rooms = this._getVacuumRooms(tile).map(r => ({ id: String(r.id), name: r.name }));
+    }
+
+    const slug = entityId.replace(/^vacuum\./, '').replace(/[^a-z0-9_]/gi, '_');
+    const idPrefix = `ahgc_vac_sched_${slug}_`;
+    const dayKeys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const vacName = st?.attributes?.friendly_name || slug;
+
+    let adding = false;
+    let draft = { time: '09:00', days: [0, 1, 2, 3, 4], rooms: [], onlyAway: false, awayMode: 'cancel' };
+
+    const getSchedules = () => Object.values(this._hass.states || {})
+      .filter(s => s.entity_id.startsWith('automation.') && String(s.attributes?.id || '').startsWith(idPrefix))
+      .sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id));
+
+    const render = () => {
+      if (!container.isConnected) return;
+      const list = getSchedules();
+      container.innerHTML = `
+        <div class="bsched-wrap">
+          <div class="bsched-hdr">
+            <div class="sub-lbl" style="font-weight:700;">Room cleaning schedules</div>
+            <button type="button" class="pill-action ${adding ? '' : 'on'}" data-vs-toggle-add="1">${adding ? 'Cancel' : '+ Add schedule'}</button>
+          </div>
+          ${adding ? `
+            <div class="modal-row" style="gap:10px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <input type="time" class="bsched-time" data-vs-time="1" value="${draft.time}">
+                <div class="bsched-days">
+                  ${dayLabels.map((dl, di) => `<button type="button" class="bsched-day ${draft.days.includes(di) ? 'on' : ''}" data-vs-day="${di}">${dl}</button>`).join('')}
+                </div>
+              </div>
+              ${rooms.length ? `
+                <div class="vac-rooms" style="justify-content:flex-start;margin-top:0;">
+                  ${rooms.map(r => `<button type="button" class="vac-room-btn ${draft.rooms.includes(r.id) ? 'sel' : ''}" data-vs-room="${this._esc(r.id)}">${this._esc(r.name)}</button>`).join('')}
+                </div>
+                ${!draft.rooms.length ? '<div class="sub-lbl" style="font-size:11px;">Whole home (no rooms selected)</div>' : ''}
+              ` : '<div class="sub-lbl" style="font-size:11px;">Whole home</div>'}
+              <label class="ios-row" style="margin:0;">
+                <span>Only when everyone is away</span>
+                <input type="checkbox" class="ios-chk" data-vs-away="1" ${draft.onlyAway ? 'checked' : ''}>
+              </label>
+              ${draft.onlyAway ? `
+                <div class="seg-ctrl">
+                  <button type="button" class="seg-btn ${draft.awayMode === 'cancel' ? 'active' : ''}" data-vs-away-mode="cancel">Cancel if home</button>
+                  <button type="button" class="seg-btn ${draft.awayMode === 'wait' ? 'active' : ''}" data-vs-away-mode="wait">Wait until away</button>
+                </div>
+              ` : ''}
+              <div class="btn-row">
+                <button type="button" class="pill-action on" style="flex:1;" data-vs-save="1">Save</button>
+              </div>
+            </div>
+          ` : ''}
+          <div class="bsched-list">
+            ${list.length ? list.map(a => {
+              const aid = a.attributes?.id || '';
+              return `
+                <div class="modal-row">
+                  <div class="modal-row-top" style="justify-content:space-between;gap:8px;">
+                    <div style="min-width:0;">
+                      <div class="modal-row-name">${this._esc(a.attributes?.friendly_name || a.entity_id)}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+                      <button type="button" class="q-btn" data-vs-run="${this._esc(a.entity_id)}" title="Run">▶</button>
+                      <button type="button" class="q-btn" data-vs-del="${this._esc(aid)}" style="color:#ff453a;" title="Delete">✕</button>
+                      <input type="checkbox" class="ios-chk" data-vs-en="${this._esc(a.entity_id)}" ${a.state === 'on' ? 'checked' : ''}>
+                    </div>
+                  </div>
+                </div>`;
+            }).join('') : (!adding ? '<div class="sub-lbl" style="text-align:center;padding:16px 0;">No cleaning schedules yet.</div>' : '')}
+          </div>
+        </div>`;
+
+      container.querySelector('[data-vs-toggle-add]')?.addEventListener('click', () => {
+        adding = !adding;
+        render();
+      });
+      container.querySelector('[data-vs-time]')?.addEventListener('change', e => { draft.time = e.target.value || '09:00'; });
+      container.querySelectorAll('[data-vs-day]').forEach(b => b.addEventListener('click', () => {
+        const d = Number(b.dataset.vsDay);
+        draft.days = draft.days.includes(d) ? draft.days.filter(x => x !== d) : [...draft.days, d].sort();
+        b.classList.toggle('on', draft.days.includes(d));
+      }));
+      container.querySelectorAll('[data-vs-room]').forEach(b => b.addEventListener('click', () => {
+        const rid = b.dataset.vsRoom;
+        draft.rooms = draft.rooms.includes(rid) ? draft.rooms.filter(x => x !== rid) : [...draft.rooms, rid];
+        render();
+      }));
+      container.querySelector('[data-vs-away]')?.addEventListener('change', e => {
+        draft.onlyAway = e.target.checked;
+        render();
+      });
+      container.querySelectorAll('[data-vs-away-mode]').forEach(b => b.addEventListener('click', () => {
+        draft.awayMode = b.dataset.vsAwayMode;
+        render();
+      }));
+
+      container.querySelector('[data-vs-save]')?.addEventListener('click', async () => {
+        const days = draft.days.length ? draft.days : [0, 1, 2, 3, 4, 5, 6];
+        const selRooms = rooms.filter(r => draft.rooms.includes(r.id));
+        const roomLabel = selRooms.length ? selRooms.map(r => r.name).join(', ') : this._t('Whole home');
+        const daysLabel = days.length === 7 ? this._t('Always') : days.map(d => this._t(dayLabels[d])).join(', ');
+        const id = `${idPrefix}${Date.now()}`;
+
+        let actionObj;
+        if (selRooms.length && supportsCleanArea) {
+          actionObj = { action: 'vacuum.clean_area', target: { entity_id: entityId }, data: { cleaning_area_id: selRooms.map(r => r.id) } };
+        } else if (selRooms.length) {
+          const segs = selRooms.map(r => Number(r.id)).filter(n => !Number.isNaN(n));
+          actionObj = { action: 'dreame_vacuum.vacuum_clean_segment', target: { entity_id: entityId }, data: { segments: segs.length === 1 ? segs[0] : segs } };
+        } else {
+          actionObj = { action: 'vacuum.start', target: { entity_id: entityId } };
+        }
+
+        const conditions = days.length < 7 ? [{ condition: 'time', weekday: days.map(d => dayKeys[d]) }] : [];
+        const actions = [];
+        let awayTag = '';
+        if (draft.onlyAway) {
+          if (draft.awayMode === 'wait') {
+            awayTag = ` · ${this._t('Wait until away')}`;
+            actions.push({
+              if: [{ condition: 'numeric_state', entity_id: 'zone.home', above: 0 }],
+              then: [{
+                wait_for_trigger: [{ platform: 'state', entity_id: 'zone.home', to: '0' }],
+                timeout: { hours: 8 },
+                continue_on_timeout: false
+              }]
+            });
+          } else {
+            awayTag = ` · ${this._t('Away')}`;
+            conditions.push({ condition: 'state', entity_id: 'zone.home', state: '0' });
+          }
+        }
+        actions.push(actionObj);
+
+        const ok = await this._saveAutomationConfig(id, {
+          id,
+          alias: `🧹 ${draft.time} · ${daysLabel} · ${roomLabel}${awayTag} (${vacName})`,
+          description: `AHGC_VAC_SCHED:${entityId}`,
+          mode: 'single',
+          trigger: [{ platform: 'time', at: `${draft.time}:00` }],
+          condition: conditions,
+          action: actions
+        });
+        if (ok) {
+          adding = false;
+          draft = { time: '09:00', days: [0, 1, 2, 3, 4], rooms: [], onlyAway: false, awayMode: 'cancel' };
+          this._toast('Vacuum schedule saved');
+          setTimeout(render, 800);
+        }
+      });
+
+      container.querySelectorAll('[data-vs-en]').forEach(chk => chk.addEventListener('change', () => {
+        this._call('automation', chk.checked ? 'turn_on' : 'turn_off', { entity_id: chk.dataset.vsEn });
+      }));
+      container.querySelectorAll('[data-vs-run]').forEach(b => b.addEventListener('click', () => {
+        this._haptic('light');
+        this._call('automation', 'trigger', { entity_id: b.dataset.vsRun });
+        this._toast('Room cleaning started');
+      }));
+      container.querySelectorAll('[data-vs-del]').forEach(b => b.addEventListener('click', async () => {
+        await this._deleteAutomationConfig(b.dataset.vsDel);
+        setTimeout(render, 800);
+      }));
+    };
+
+    render();
   },
 
   async _mountUniversalRemote(container, cfg) {

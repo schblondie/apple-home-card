@@ -1893,6 +1893,11 @@ Object.assign(AppleHomeGridCard.prototype, {
                     </span>`).join('')}
                 </div>` : ''}
               <div data-rem-src-form="1" style="display:none;margin-top:6px;" class="form-grid">
+                <div class="rich-chips" style="max-height:84px;overflow-y:auto;">
+                  ${Object.entries(this._commonMediaApps()).map(([pkg, lbl]) => `
+                    <button type="button" class="mini-chip" data-rem-src-preset="${this._esc(volKey)}|${this._esc(lbl)}|${this._esc(pkg)}">${this._esc(lbl)}</button>
+                  `).join('')}
+                </div>
                 <div class="f-row">
                   <input class="f-in" data-rem-src-lbl="1" placeholder="Label (e.g. Netflix)">
                   <input class="f-in" data-rem-src-val="1" placeholder="Source / App / Cmd">
@@ -1990,6 +1995,16 @@ Object.assign(AppleHomeGridCard.prototype, {
       const f = shell.querySelector('[data-rem-src-form]');
       if (f) f.style.display = f.style.display === 'none' ? 'flex' : 'none';
     });
+    shell.querySelectorAll('[data-rem-src-preset]').forEach(b => b.addEventListener('click', () => {
+      const [k, lbl, val] = b.dataset.remSrcPreset.split('|');
+      if (!this._prefs.remoteSources) this._prefs.remoteSources = {};
+      if (!Array.isArray(this._prefs.remoteSources[k])) this._prefs.remoteSources[k] = [];
+      if (!this._prefs.remoteSources[k].some(x => x.value === val)) {
+        this._prefs.remoteSources[k].push({ label: lbl, value: val });
+        this._savePrefs();
+        this._renderModal();
+      }
+    }));
     shell.querySelector('[data-rem-src-save]')?.addEventListener('click', e => {
       const k = e.currentTarget.dataset.remSrcSave;
       const lbl = shell.querySelector('[data-rem-src-lbl]')?.value.trim();
@@ -2317,7 +2332,8 @@ Object.assign(AppleHomeGridCard.prototype, {
       const sources = st.attributes?.source_list || a.source_list || [];
       const fresh = this._hasFreshMedia(mst, tile);
       const pic = fresh ? (a.entity_picture_local || a.entity_picture || '') : '';
-      const title = fresh ? (a.media_title || a.app_name || mst.state) : (mst.state === 'on' ? (a.app_name || a.source || 'On') : mst.state);
+      const appLbl = this._formatAppName(a.app_name || a.app_id || a.source || '');
+      const title = fresh ? (a.media_title || appLbl || mst.state) : (mst.state === 'on' ? (appLbl || 'On') : mst.state);
       const artist = fresh ? [a.media_artist, a.media_album_name].filter(Boolean).join(' · ') : '';
       const feat = Number(st.attributes?.supported_features || a.supported_features || 0);
       const canSeek = (feat & 2) !== 0, canShuffle = (feat & 32768) !== 0, canRepeat = (feat & 262144) !== 0;
@@ -3290,7 +3306,8 @@ Object.assign(AppleHomeGridCard.prototype, {
         if (pic && artImg.getAttribute('src') !== pic) artImg.src = pic;
       }
       const tEl = modal.querySelector('[data-mp-title]');
-      if (tEl) tEl.textContent = fresh ? (a.media_title || a.app_name || mst.state) : (mst.state === 'on' ? (a.app_name || a.source || 'On') : mst.state);
+      const appLbl = this._formatAppName(a.app_name || a.app_id || a.source || '');
+      if (tEl) tEl.textContent = fresh ? (a.media_title || appLbl || mst.state) : (mst.state === 'on' ? (appLbl || 'On') : mst.state);
       const aEl = modal.querySelector('[data-mp-artist]');
       if (aEl) {
         const artist = fresh ? [a.media_artist, a.media_album_name].filter(Boolean).join(' · ') : '';
