@@ -6409,6 +6409,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           const isOn = ['on', 'open', 'unlocked', 'playing', 'heat'].includes(s?.state), isL = dom === 'light';
           const bri = isOn ? Math.round(((s?.attributes?.brightness ?? 255) / 255) * 100) : 0;
           const modes = s?.attributes?.supported_color_modes || [];
+          const isDimmable = isL && (s?.attributes?.brightness != null || modes.some(m => m !== 'onoff'));
           const hasCt = modes.includes('color_temp'), hasRgb = modes.some(m => ['rgb', 'rgbw', 'rgbww', 'hs', 'xy'].includes(m));
           const subTxt = isCtrl ? (isL ? (isOn ? bri + '%' : 'Off') : this._formatState(s)) : this._formatState(s);
           const ico = s?.attributes?.icon || (isL ? 'mdi:lightbulb' : (isCtrl ? 'mdi:power' : 'mdi:gauge'));
