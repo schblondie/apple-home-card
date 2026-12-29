@@ -1333,23 +1333,28 @@ Object.assign(AppleHomeGridCard.prototype, {
     const close = () => { tileEl?.classList.remove('ctx-popped'); bg.remove(); };
 
     const st = tile.entity ? this._hass?.states[tile.entity] : null;
-    const isLight = tile.entity?.startsWith('light.') && st && this._isLightDimmable(tile.entity);
+    const dom = tile.entity ? tile.entity.split('.')[0] : '';
+    const isLight = dom === 'light' && st;
+    const canToggle = Array.isArray(tile.entities)
+      ? tile.entities.some(e => this._isControllableDomain?.(e.split('.')[0]))
+      : Boolean(dom && (this._isControllableDomain?.(dom) || ['vacuum', 'lawn_mower'].includes(dom)));
+    const canSchedule = Boolean(tile.scheduler_entity || (dom && ['light', 'climate', 'switch', 'input_boolean', 'fan', 'cover', 'media_player', 'vacuum', 'number', 'input_number'].includes(dom)));
     const curBri = isLight && st.state === 'on' ? Math.round(((st.attributes?.brightness ?? 255) / 255) * 100) : 0;
-    const menuW = 220, menuH = isLight ? 290 : 230;
-    const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, x - menuW / 2));
-    const top = Math.max(12, Math.min(window.innerHeight - menuH - 12, y - 20));
+    const menuW = 220;
+    const rect = tileEl?.getBoundingClientRect();
+    const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, rect ? rect.left : x - menuW / 2));
 
     bg.innerHTML = `
-      <div class="ctx-menu theme-${this._prefs.theme}" style="left:${left}px;top:${top}px;width:${menuW}px;">
-        <div class="ctx-title">${this._esc(tile.name)}</div>
+      <div class="ctx-menu theme-${this._prefs.theme}" style="left:${left}px;top:12px;width:${menuW}px;">
+        ${tileEl ? '' : `<div class="ctx-title">${this._esc(tile.name)}</div>`}
         ${isLight ? `
           <div class="ctx-quick">
             <div class="ctx-quick-lbl"><span>Brightness</span><span data-ctx-bri-lbl="1">${curBri > 0 ? curBri + '%' : 'Off'}</span></div>
             <input type="range" min="0" max="100" value="${curBri}" class="apple-slider" data-ctx-bri="${this._esc(tile.entity)}">
           </div>` : ''}
-        <button class="ctx-item" data-ctx="toggle">⚡ Toggle</button>
+        ${canToggle ? `<button class="ctx-item" data-ctx="toggle">⚡ Toggle</button>` : ''}
         <button class="ctx-item" data-ctx="popup">🎛️ Controls / Details</button>
-        ${tile.entity ? `<button class="ctx-item" data-ctx="scheduler">📅 Curve Scheduler</button>` : ''}
+        ${canSchedule ? `<button class="ctx-item" data-ctx="scheduler">📅 Curve Scheduler</button>` : ''}
         ${tile.entity ? `<button class="ctx-item" data-ctx="notify">🔔 Notification</button>` : ''}
         ${tile.entity ? `<button class="ctx-item" data-ctx="more-info">ℹ️ HA Info</button>` : ''}
         <button class="ctx-item" data-ctx="edit">✎ Edit tile</button>
@@ -1378,6 +1383,21 @@ Object.assign(AppleHomeGridCard.prototype, {
       else if (act === 'edit') this._openTileEditor(tile);
     }));
     this.shadowRoot.appendChild(bg);
+    const menuEl = bg.querySelector('.ctx-menu');
+    if (menuEl) {
+      const mh = menuEl.offsetHeight || 220;
+      let top;
+      if (rect) {
+        const spaceBelow = window.innerHeight - rect.bottom - 14;
+        const spaceAbove = rect.top - 14;
+        top = spaceBelow >= mh || spaceBelow >= spaceAbove
+          ? Math.min(window.innerHeight - mh - 12, rect.bottom + 10)
+          : Math.max(12, rect.top - mh - 10);
+      } else {
+        top = Math.max(12, Math.min(window.innerHeight - mh - 12, y));
+      }
+      menuEl.style.top = `${top}px`;
+    }
   },
 
   /* ===== TO-DO / EINKAUFSLISTE WIDGET ===== */
