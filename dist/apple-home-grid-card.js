@@ -3002,6 +3002,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (!container || !entityId || !this._hass) return;
     container.innerHTML = '<div class="sub-lbl" style="padding:12px;text-align:center;">Loading schedule…</div>';
 
+    try {
     const tile = this._activeModalTile?.entity === entityId ? this._activeModalTile : { entity: entityId };
     const st = this._hass.states[entityId];
     const re = this._hass.entities?.[entityId];
@@ -3014,7 +3015,10 @@ Object.assign(AppleHomeGridCard.prototype, {
       let mapping = this._vacAreaMapCache?.[entityId]?.mapping ?? re?.options?.vacuum?.area_mapping;
       if (!mapping) {
         try {
-          const entry = await this._hass.callWS({ type: 'config/entity_registry/get', entity_id: entityId });
+          const entry = await Promise.race([
+            this._hass.callWS({ type: 'config/entity_registry/get', entity_id: entityId }),
+            new Promise(r => setTimeout(() => r(null), 2500))
+          ]);
           mapping = entry?.options?.vacuum?.area_mapping || null;
           if (!this._vacAreaMapCache) this._vacAreaMapCache = {};
           this._vacAreaMapCache[entityId] = { loading: false, mapping };
@@ -3022,14 +3026,14 @@ Object.assign(AppleHomeGridCard.prototype, {
       }
       if (!container.isConnected) return;
       const areas = this._hass.areas || {};
-      const areaIds = mapping
+      const areaIds = mapping && typeof mapping === 'object'
         ? Object.entries(mapping).filter(([, v]) => !Array.isArray(v) || v.length).map(([k]) => k)
         : Object.keys(areas);
       rooms = areaIds
-        .map(aid => ({ id: aid, name: areas[aid]?.name || aid }))
+        .map(aid => ({ id: String(aid), name: String(areas[aid]?.name || aid) }))
         .sort((a, b) => a.name.localeCompare(b.name));
     } else {
-      rooms = this._getVacuumRooms(tile).map(r => ({ id: String(r.id), name: r.name }));
+      rooms = this._getVacuumRooms(tile).map(r => ({ id: String(r.id), name: String(r.name) }));
     }
 
     const slug = entityId.replace(/^vacuum\./, '').replace(/[^a-z0-9_]/gi, '_');
@@ -3197,6 +3201,11 @@ Object.assign(AppleHomeGridCard.prototype, {
     };
 
     render();
+    } catch (err) {
+      if (container.isConnected) {
+        container.innerHTML = `<div class="vac-alert">${this._esc(err?.message || String(err))}</div>`;
+      }
+    }
   },
 
   async _mountUniversalRemote(container, cfg) {
