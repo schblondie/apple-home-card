@@ -311,6 +311,15 @@ Object.assign(AppleHomeGridCard.prototype, {
     } else if (domain === 'sensor') {
       active = false;
       sub = this._formatState(st);
+      const u = st.attributes?.unit_of_measurement || '';
+      const num = Number(st.state);
+      if (u === '%' && !Number.isNaN(num)) {
+        const pct = Math.max(0, Math.min(100, Math.round(num)));
+        const barCol = st.attributes?.device_class === 'battery'
+          ? (pct <= 15 ? '#ff453a' : (pct <= 35 ? '#ff9f0a' : '#30d158'))
+          : '#0a84ff';
+        return { active, alert: st.attributes?.device_class === 'battery' && pct <= 15, sub, icon, color: barCol, picture, fillPct: pct };
+      }
     } else if (domain === 'fan') {
       active = st.state === 'on';
       const hasSpeed = (Number(st.attributes.supported_features || 0) & 1) !== 0;
@@ -461,13 +470,19 @@ Object.assign(AppleHomeGridCard.prototype, {
       });
   },
 
+  _isLightDimmable(entityId) {
+    const st = entityId ? this._hass?.states?.[entityId] : null;
+    if (!st) return false;
+    const modes = st.attributes?.supported_color_modes || [];
+    return st.attributes?.brightness != null || modes.some(m => m && m !== 'onoff' && m !== 'unknown');
+  },
+
   _getGroupBrightnessInfo(entities = []) {
     const lights = (entities || []).filter(e => e.startsWith('light.') && this._hass?.states[e]);
     const snap = lights.map(eid => {
       const st = this._hass.states[eid];
       const on = st.state === 'on';
-      const modes = st.attributes?.supported_color_modes || [];
-      const dimmable = st.attributes?.brightness != null || modes.some(m => m !== 'onoff');
+      const dimmable = this._isLightDimmable(eid);
       const bri = on ? Math.round(((st.attributes?.brightness ?? 255) / 255) * 100) : 0;
       return { eid, on, bri, dimmable };
     });
@@ -710,7 +725,27 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (customElements.get('universal-scheduler-card')) create();
     else {
       container.innerHTML = '<div class="sub-lbl" style="padding:10px;">Loading Curve Scheduler…</div>';
+      const urls = [
+        '/universal_scheduler/universal-scheduler-card.js',
+        '/hacsfiles/universal_scheduler/universal-scheduler-card.js',
+        '/local/universal-scheduler-card.js'
+      ];
+      urls.forEach(src => {
+        if (document.querySelector(`script[src="${src}"]`)) return;
+        const s = document.createElement('script');
+        s.type = 'module';
+        s.src = src;
+        document.head.appendChild(s);
+      });
+      let resolved = false;
+      const timer = setTimeout(() => {
+        if (!resolved && container.isConnected && !customElements.get('universal-scheduler-card')) {
+          container.innerHTML = '<div class="sub-lbl" style="padding:10px;color:#ff453a;">universal-scheduler-card resource not loaded. Add card JS to Lovelace resources.</div>';
+        }
+      }, 4000);
       customElements.whenDefined('universal-scheduler-card').then(() => {
+        resolved = true;
+        clearTimeout(timer);
         if (container.isConnected) { container.innerHTML = ''; create(); }
       });
     }
@@ -956,10 +991,10 @@ Object.assign(AppleHomeGridCard.prototype, {
       if (se && isLarge) return `<div class="rich-box sched-inline" data-inline-sched="${this._esc(se)}"></div>`;
     }
     if (isWide || mode === 'controls') {
-      if (Array.isArray(tile.entities) && tile.entities.some(e => e.startsWith('light.'))) {
+      if (Array.isArray(tile.entities) && tile.entities.some(e => e.startsWith('light.') && this._isLightDimmable(e))) {
         return `<div class="inline-ctrl"><input type="range" min="0" max="100" value="0" class="mini-slider" data-inline-group-bri="${tile.id}"></div>`;
       }
-      if (domain === 'light') return `<div class="inline-ctrl"><input type="range" min="0" max="100" value="0" class="mini-slider" data-inline-bri="${tile.entity}"></div>`;
+      if (domain === 'light' && this._isLightDimmable(tile.entity)) return `<div class="inline-ctrl"><input type="range" min="0" max="100" value="0" class="mini-slider" data-inline-bri="${tile.entity}"></div>`;
       if (domain === 'climate') return `<div class="inline-ctrl"><button class="q-btn" data-q-temp="-0.5" data-eid="${tile.entity}">−</button><button class="q-btn" data-q-temp="0.5" data-eid="${tile.entity}">+</button></div>`;
       if (domain === 'media_player') return `<div class="inline-ctrl"><button class="mp-ico-btn" data-q-mp="media_play_pause" data-eid="${tile.entity}" title="Play/Pause"><ha-icon icon="mdi:play" style="--mdc-icon-size:20px;"></ha-icon></button><button class="mp-ico-btn" data-q-mp="media_next_track" data-eid="${tile.entity}" title="Next"><ha-icon icon="mdi:skip-next" style="--mdc-icon-size:19px;"></ha-icon></button></div>`;
       if (domain === 'vacuum') return `<div class="inline-ctrl"><button class="q-btn" data-q-vac="start" data-eid="${tile.entity}">▶</button><button class="q-btn" data-q-vac="return_to_base" data-eid="${tile.entity}">⌂</button></div>`;
@@ -2346,14 +2381,16 @@ Object.assign(AppleHomeGridCard.prototype, {
               }];
             };
 
-            const actionFor = (eid, cIdx, tr, briOverride = null, warmBias = false) => {
+            const actionFor = (eid, cIdx, tr, briOverride = null, warmBias = false, sendBri = true) => {
               const c = caps[eid] || {};
               const step = stepsMeta[cIdx % stepsMeta.length];
               const data = { transition: Number(tr.toFixed(2)) };
-              if (briOverride != null) {
-                data.brightness_pct = Math.max(1, Math.min(100, Math.round(briOverride * (baseBri / 100))));
-              } else {
-                data.brightness_pct = baseBri;
+              if (sendBri) {
+                if (briOverride != null) {
+                  data.brightness_pct = Math.max(1, Math.min(100, Math.round(briOverride * (baseBri / 100))));
+                } else {
+                  data.brightness_pct = baseBri;
+                }
               }
               if (step.kelvin != null && c.hasCt) {
                 data.color_temp_kelvin = Math.max(c.minK, Math.min(c.maxK, step.kelvin));
@@ -2376,11 +2413,11 @@ Object.assign(AppleHomeGridCard.prototype, {
 
             const onOffLights = lights.filter(eid => !caps[eid]?.hasBri);
             const dynLights = lights.filter(eid => caps[eid]?.hasBri);
-            const stepFor = (idx, tr, briFn = null, warmBias = false) => dynLights
+            const stepFor = (idx, tr, briFn = null, warmBias = false, sendBri = true) => dynLights
               .map((eid, j) => {
                 const cIdx = dyn.stagger ? (idx + j) % stepsMeta.length : idx;
                 const bri = typeof briFn === 'function' ? briFn(j) : briFn;
-                return actionFor(eid, cIdx, tr, bri, warmBias);
+                return actionFor(eid, cIdx, tr, bri, warmBias, sendBri);
               })
               .filter(Boolean);
 
@@ -2428,7 +2465,7 @@ Object.assign(AppleHomeGridCard.prototype, {
               } else {
                 const tr = dyn.kind === 'step' ? Math.min(0.2, dyn.speed * 0.25) : dyn.speed;
                 for (let i = 0; i < stepsMeta.length; i++) {
-                  loopSeq.push(...stepFor((i + 1) % stepsMeta.length, tr), ...waitChecked(dyn.speed));
+                  loopSeq.push(...stepFor((i + 1) % stepsMeta.length, tr, null, false, false), ...waitChecked(dyn.speed));
                 }
               }
 
