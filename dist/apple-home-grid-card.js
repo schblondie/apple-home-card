@@ -4722,7 +4722,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     }
     const tempStr = temps.length ? (Math.min(...temps) === Math.max(...temps) ? `${Math.min(...temps).toFixed(1)}°` : `${Math.min(...temps).toFixed(0)}–${Math.max(...temps).toFixed(0)}°`) : '–';
     const states = this._hass ? Object.values(this._hass.states) : [];
-    const autos = states.filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id));
+    const autos = states.filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id) && !this._isNotificationAutomation(s));
     const cams = states.filter(s => s.entity_id.startsWith('camera.') && !this._isEntityHiddenInHA(s.entity_id) && !this._isTileHidden(s.entity_id));
     const myNotifies = this._getNotificationAutomations(false).length + this._getProxyNotifyRules(false).length;
     return {
@@ -5114,6 +5114,40 @@ Object.assign(AppleHomeGridCard.prototype, {
     return data;
   },
 
+  _isNotificationAutomation(st) {
+    if (!st) return false;
+    const eid = st.entity_id || '';
+    const fn = st.attributes?.friendly_name || '';
+    const desc = String(st.attributes?.description || '');
+    return eid.includes('ahgc_notify') || fn.startsWith('🔔') || fn.startsWith('🚨') || desc.startsWith('AHGC_NOTIFY:');
+  },
+
+  async _assignAutomationCategory(autoId, catName = 'Notifications', icon = 'mdi:bell-ring') {
+    if (!this._hass || !autoId) return;
+    try {
+      const list = await this._hass.callWS({ type: 'config/category_registry/list', scope: 'automation' });
+      let cat = (Array.isArray(list) ? list : []).find(c => String(c.name || '').toLowerCase() === catName.toLowerCase());
+      if (!cat) {
+        cat = await this._hass.callWS({ type: 'config/category_registry/create', scope: 'automation', name: catName, icon });
+      }
+      if (!cat?.category_id) return;
+
+      for (let i = 0; i < 8; i++) {
+        const hit = Object.values(this._hass.states || {}).find(s => s.entity_id.startsWith('automation.') && s.attributes?.id === autoId);
+        if (hit) {
+          const curCats = this._hass.entities?.[hit.entity_id]?.categories || {};
+          await this._hass.callWS({
+            type: 'config/entity_registry/update',
+            entity_id: hit.entity_id,
+            categories: { ...curCats, automation: cat.category_id }
+          });
+          return;
+        }
+        await new Promise(r => setTimeout(r, 450));
+      }
+    } catch { }
+  },
+
   _getNotificationAutomations(includeAll = false) {
     if (!this._hass) return [];
     return Object.values(this._hass.states)
@@ -5164,6 +5198,9 @@ Object.assign(AppleHomeGridCard.prototype, {
     if (!this._hass) return false;
     try {
       await this._hass.callApi('POST', `config/automation/config/${autoId}`, cfg);
+      if (String(cfg?.description || '').startsWith('AHGC_NOTIFY:')) {
+        this._assignAutomationCategory(autoId, this._t('Notifications'), 'mdi:bell-ring');
+      }
       this._toast('Saved in Home Assistant');
       setTimeout(() => this._render(), 700);
       return true;
@@ -9319,7 +9356,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     } else if (this._activeCat === 'logbook') {
       mainHtml = `<div class="panel-hdr"><div class="divider-title">Activity log (24h)</div><button class="theme-pill" data-reload-log="1">↻ Reload</button></div><div class="log-list" data-global-log="1"><div class="sub-lbl">Loading…</div></div>`;
     } else if (this._activeCat === 'automations') {
-      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id)).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
+      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id) && !this._isNotificationAutomation(s)).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
       mainHtml = `
         <div class="panel-hdr"><div class="divider-title">${this._t('Automations ({count})', { count: autos.length })}</div><div style="display:flex;gap:8px;"><button class="theme-pill" data-open-ha-autos="1">⚙️ HA list</button><button class="pill-action on" data-new-auto="1">+ New automation</button></div></div>
         <div class="auto-list">${autos.map(a => {

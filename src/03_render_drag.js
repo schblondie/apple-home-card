@@ -591,7 +591,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     } else if (this._activeCat === 'logbook') {
       mainHtml = `<div class="panel-hdr"><div class="divider-title">Activity log (24h)</div><button class="theme-pill" data-reload-log="1">↻ Reload</button></div><div class="log-list" data-global-log="1"><div class="sub-lbl">Loading…</div></div>`;
     } else if (this._activeCat === 'automations') {
-      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id)).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
+      const autos = this._hass ? Object.values(this._hass.states).filter(s => s.entity_id.startsWith('automation.') && !this._isEntityHiddenInHA(s.entity_id) && !this._isNotificationAutomation(s)).sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id)) : [];
       mainHtml = `
         <div class="panel-hdr"><div class="divider-title">${this._t('Automations ({count})', { count: autos.length })}</div><div style="display:flex;gap:8px;"><button class="theme-pill" data-open-ha-autos="1">⚙️ HA list</button><button class="pill-action on" data-new-auto="1">+ New automation</button></div></div>
         <div class="auto-list">${autos.map(a => {
