@@ -543,6 +543,16 @@
                      "💓 Breathe":  "💓 Atmen",
                      "Static":  "Statisch",
                      "1. Trigger":  "1. Auslöser",
-                     "Target":  "Ziel"
+                     "Target":  "Ziel",
+                     "Daily":  "Täglich",
+                     "Hourly":  "Stündlich",
+                     "Loading forecast…":  "Lade Vorhersage…",
+                     "No forecast available":  "Keine Vorhersage verfügbar",
+                     "Sources":  "Quellen",
+                     "+ Add source":  "+ Quelle hinzufügen",
+                     "Label (e.g. Netflix)":  "Name (z.B. Netflix)",
+                     "Source / App / Cmd":  "Quelle / App / Befehl",
+                     "▶ Preview":  "▶ Vorschau",
+                     "■ Stop":  "■ Stopp"
                  }
 }

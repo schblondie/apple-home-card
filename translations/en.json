@@ -543,6 +543,16 @@
                      "💓 Breathe":  "💓 Breathe",
                      "Static":  "Static",
                      "1. Trigger":  "1. Trigger",
-                     "Target":  "Target"
+                     "Target":  "Target",
+                     "Daily":  "Daily",
+                     "Hourly":  "Hourly",
+                     "Loading forecast…":  "Loading forecast…",
+                     "No forecast available":  "No forecast available",
+                     "Sources":  "Sources",
+                     "+ Add source":  "+ Add source",
+                     "Label (e.g. Netflix)":  "Label (e.g. Netflix)",
+                     "Source / App / Cmd":  "Source / App / Cmd",
+                     "▶ Preview":  "▶ Preview",
+                     "■ Stop":  "■ Stop"
                  }
 }

@@ -164,8 +164,10 @@ Object.assign(AppleHomeGridCard.prototype, {
         const gap = this._profile === 'mobile' ? 9 : 10;
 
         let active = false, ghost = null, placeholder = null;
-        let targetCol = Number(el.dataset.col || 1), targetRow = Number(el.dataset.row || 1);
-        let targetGrid = el.closest('.section-grid');
+        const origCol = Number(el.dataset.col || 1), origRow = Number(el.dataset.row || 1);
+        const origGrid = el.closest('.section-grid');
+        let targetCol = origCol, targetRow = origRow;
+        let targetGrid = origGrid;
 
         const blockTouch = e => { if (e.cancelable) e.preventDefault(); };
 
@@ -261,13 +263,19 @@ Object.assign(AppleHomeGridCard.prototype, {
             if (!this._prefs.positions) this._prefs.positions = {};
             if (!this._prefs.positions[this._activeTab]) this._prefs.positions[this._activeTab] = {};
 
+            const overlaps = [];
             targetGrid.querySelectorAll('.tile:not(.dragging-hidden)').forEach(tEl => {
               const tid = tEl.dataset.itemId;
-              if (tid && !this._prefs.positions[this._activeTab][tid]) {
-                this._prefs.positions[this._activeTab][tid] = {
-                  col: Number(tEl.dataset.col || 1),
-                  row: Number(tEl.dataset.row || 1)
-                };
+              if (!tid) return;
+              const tc = Number(tEl.dataset.col || 1), tr = Number(tEl.dataset.row || 1);
+              if (!this._prefs.positions[this._activeTab][tid]) {
+                this._prefs.positions[this._activeTab][tid] = { col: tc, row: tr };
+              }
+              const tTile = tileMap[tid];
+              const tSz = tTile ? this._getTileSize(tTile) : { c: 1, r: 1 };
+              const tw = Math.min(tSz.c, maxCols), th = tSz.r;
+              if (targetCol < tc + tw && targetCol + w > tc && targetRow < tr + th && targetRow + h > tr) {
+                overlaps.push(tid);
               }
             });
 
@@ -281,8 +289,23 @@ Object.assign(AppleHomeGridCard.prototype, {
               }
               delete this._prefs.positions[this._activeTab][srcId];
             }
+            if (targetGrid === origGrid && overlaps.length === 1) {
+              this._prefs.positions[this._activeTab][overlaps[0]] = { col: origCol, row: origRow };
+            }
             this._prefs.positions[this._activeTab][posKey] = { col: targetCol, row: targetRow };
             this._commitSectionMembership();
+            const curList = this._prefs.tabItems[this._activeTab] || [];
+            const srcIds = this._generatedRoomGroups?.[srcId] || [srcId];
+            if (overlaps.length) {
+              const firstOvId = (this._generatedRoomGroups?.[overlaps[0]] || [overlaps[0]])[0];
+              const srcIdx = curList.indexOf(srcIds[0]);
+              const ovIdx = curList.indexOf(firstOvId);
+              if (srcIdx > ovIdx && ovIdx >= 0) {
+                const without = curList.filter(x => !srcIds.includes(x));
+                without.splice(ovIdx, 0, ...srcIds);
+                this._prefs.tabItems[this._activeTab] = without;
+              }
+            }
             this._savePrefs();
           }
           cleanup();
@@ -659,7 +682,10 @@ Object.assign(AppleHomeGridCard.prototype, {
           <div style="display:flex;align-items:center;gap:10px;"><div class="title">${this._esc(this._config.title || 'Home')}</div>${this._editMode ? `<span class="profile-tag">${this._profile}${isAdmin ? ' · Admin' : ''}</span>` : ''}</div>
           <div class="hdr-right">
             <input class="search-in" data-search-input="1" value="${this._esc(this._searchQuery)}" placeholder="🔍 Search…">
-            ${this._editMode ? `<button class="icon-btn active" data-toggle-edit="1">✓ Done</button>` : `
+            ${this._editMode ? `
+              <button class="hdr-circle-btn" data-open-plus="1" title="Add">+</button>
+              <button class="icon-btn active" data-toggle-edit="1">✓ Done</button>
+            ` : `
               <button class="hdr-circle-btn" data-open-plus="1" title="Add">+</button>
               <button class="hdr-circle-btn" data-open-more="1" title="Menu">⋯</button>
             `}
@@ -1133,7 +1159,16 @@ Object.assign(AppleHomeGridCard.prototype, {
 
       if (!el.classList.contains('is-sliding')) {
         const subEl = el.querySelector('[data-role="sub"]');
-        if (subEl && subEl.textContent !== res.sub) subEl.textContent = res.sub;
+        if (subEl && subEl.dataset.rawSub !== res.sub) {
+          subEl.dataset.rawSub = res.sub;
+          subEl.classList.remove('is-marquee');
+          subEl.textContent = res.sub;
+          if (res.marquee && subEl.scrollWidth > subEl.clientWidth + 4) {
+            const dist = subEl.scrollWidth - subEl.clientWidth + 24;
+            subEl.classList.add('is-marquee');
+            subEl.innerHTML = `<span class="marquee-track" style="--mq-dist:-${dist}px;--mq-dur:${Math.max(6, Math.round(dist / 28))}s;">${this._esc(res.sub)}</span>`;
+          }
+        }
         const fillEl = el.querySelector('[data-role="fill"]');
         if (fillEl) {
           let fp = res.fillPct;
@@ -1298,7 +1333,10 @@ Object.assign(AppleHomeGridCard.prototype, {
         attrBox.innerHTML = (tile.display_attributes || []).map(k => `<div class="attr-row"><span>${this._esc(k)}</span><b>${this._esc(attrs[k] ?? '–')}</b></div>`).join('');
       }
       const pMap = el.querySelector('[data-person-map]');
-      if (pMap) this._mountHaMap(pMap, pMap.dataset.personMap, false);
+      if (pMap) {
+        const mh = this._userPrefs?.mapHours?.[pMap.dataset.personMap] ?? tile.hours_to_show ?? 0;
+        this._mountHaMap(pMap, pMap.dataset.personMap, false, mh);
+      }
 
       const vMap = el.querySelector('[data-vac-map]');
       if (vMap) {
@@ -1306,7 +1344,19 @@ Object.assign(AppleHomeGridCard.prototype, {
         if (camId) {
           vMap.dataset.vacMap = camId;
           const pic = this._hass.states[camId]?.attributes?.entity_picture;
-          if (pic && vMap.dataset.pic !== pic) { vMap.dataset.pic = pic; vMap.innerHTML = `<img src="${pic}" alt="Map">`; }
+          if (pic && vMap.dataset.pic !== pic) {
+            vMap.dataset.pic = pic;
+            let img = vMap.querySelector('img');
+            if (!img) {
+              img = document.createElement('img');
+              img.alt = 'Map';
+              img.src = pic;
+              vMap.innerHTML = '';
+              vMap.appendChild(img);
+            } else {
+              this._swapImgSmooth(img, pic);
+            }
+          }
         }
       }
       const wEx = el.querySelector('[data-weather-extra]');

@@ -265,10 +265,20 @@ Object.assign(AppleHomeGridCard.prototype, {
     return result;
   },
 
+  _swapImgSmooth(img, url) {
+    if (!img || !url || img.dataset.loadingUrl === url) return;
+    img.dataset.loadingUrl = url;
+    const pre = new Image();
+    pre.onload = () => {
+      if (img.isConnected && img.dataset.loadingUrl === url) img.src = url;
+    };
+    pre.src = url;
+  },
+
   _refreshCameras() {
     this.shadowRoot.querySelectorAll('[data-cam-img]').forEach(img => {
       const base = this._hass?.states[img.dataset.camImg]?.attributes?.entity_picture;
-      if (base) img.src = `${base}${base.includes('?') ? '&' : '?'}t=${this._camTick}`;
+      if (base) this._swapImgSmooth(img, `${base}${base.includes('?') ? '&' : '?'}t=${this._camTick}`);
     });
   },
 
@@ -314,13 +324,16 @@ Object.assign(AppleHomeGridCard.prototype, {
 
   _getTabItems(tabId) {
     const saved = this._prefs.tabItems?.[tabId] || [];
+    const removedSet = new Set(this._prefs.removedByTab?.[tabId] || []);
     if (tabId === 'all') {
       const configuredIds = new Set((this._config.tiles || []).map(tile => tile.id));
       const custom = this._prefs.customTiles || {};
       return saved.filter(id =>
-        this._prefs.dividers?.[id] ||
-        configuredIds.has(id) ||
-        (custom[id] && !custom[id]._deleted && !id.startsWith('auto_'))
+        !removedSet.has(id) && (
+          this._prefs.dividers?.[id] ||
+          configuredIds.has(id) ||
+          (custom[id] && !custom[id]._deleted && !id.startsWith('auto_'))
+        )
       );
     }
     const tabMeta = this._getEffectiveTabs().find(t => t.id === tabId);
@@ -364,7 +377,11 @@ Object.assign(AppleHomeGridCard.prototype, {
     }
 
     const areaId = tabId.slice(5);
-    const existingTiles = this._allTiles().filter(t => this._getTileAreaId(t) === areaId);
+    const existingTiles = this._allTiles().filter(t =>
+      !removedSet.has(t.id) &&
+      (!t.only_tab || t.only_tab === tabId) &&
+      this._getTileAreaId(t) === areaId
+    );
     const coveredEnts = new Set(existingTiles.flatMap(t => [t.entity, ...(t.entities || [])].filter(Boolean)));
 
     if (!this._liveDeviceTileMap) this._liveDeviceTileMap = {};
@@ -375,14 +392,14 @@ Object.assign(AppleHomeGridCard.prototype, {
       if (!this._isDeviceMainEntity(eid)) continue;
 
       const dt = this._buildMainDeviceTile(eid);
-      if (this._prefs.customTiles?.[dt.id]?._deleted) continue;
+      if (this._prefs.customTiles?.[dt.id]?._deleted || removedSet.has(dt.id)) continue;
       this._liveDeviceTileMap[dt.id] = dt;
       coveredEnts.add(eid);
       liveIds.push(dt.id);
     }
 
     const liveSet = new Set(liveIds);
-    const kept = saved.filter(id => this._prefs.dividers?.[id] || liveSet.has(id));
+    const kept = saved.filter(id => !removedSet.has(id) && (this._prefs.dividers?.[id] || liveSet.has(id)));
     const keptSet = new Set(kept);
     const added = liveIds.filter(id => !keptSet.has(id));
     return [...kept, ...added];
@@ -1075,6 +1092,7 @@ Object.assign(AppleHomeGridCard.prototype, {
 
     const saveNewTile = (tileObj, defaultSize = null) => {
       const targetTab = this._activeTab || 'all';
+      tileObj.only_tab = targetTab;
       if (targetTab !== 'all') {
         tileObj.exclude_all = true;
         if (targetTab.startsWith('area_')) {
@@ -1459,8 +1477,15 @@ Object.assign(AppleHomeGridCard.prototype, {
     modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
     modal.querySelector('[data-close]')?.addEventListener('click', () => modal.remove());
     modal.querySelector('[data-del-tile]')?.addEventListener('click', () => {
-      this._prefs.customTiles[t.id] = { _deleted: true };
-      for (const k of Object.keys(this._prefs.tabItems)) this._prefs.tabItems[k] = (this._prefs.tabItems[k] || []).filter(x => x !== t.id);
+      const tab = this._activeTab || 'all';
+      if (!this._prefs.removedByTab) this._prefs.removedByTab = {};
+      if (!Array.isArray(this._prefs.removedByTab[tab])) this._prefs.removedByTab[tab] = [];
+      if (!this._prefs.removedByTab[tab].includes(t.id)) this._prefs.removedByTab[tab].push(t.id);
+      if (Array.isArray(this._prefs.tabItems?.[tab])) {
+        this._prefs.tabItems[tab] = this._prefs.tabItems[tab].filter(x => x !== t.id);
+      }
+      const inOther = Object.entries(this._prefs.tabItems || {}).some(([k, list]) => k !== tab && Array.isArray(list) && list.includes(t.id));
+      if (!inOther && t.only_tab === tab) this._prefs.customTiles[t.id] = { _deleted: true };
       this._savePrefs(); modal.remove(); this._render();
     });
     modal.querySelector('[data-save-tile]')?.addEventListener('click', () => {
@@ -1501,6 +1526,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       this._prefs.sizes[updated.id] = { c: nc, r: nr };
       if (isNew) {
         const targetTab = this._activeTab || 'all';
+        updated.only_tab = targetTab;
         if (targetTab !== 'all') {
           updated.exclude_all = true;
           if (targetTab.startsWith('area_')) {
@@ -1806,6 +1832,31 @@ Object.assign(AppleHomeGridCard.prototype, {
           : `<button class="rem-key" data-rem="${this._esc(cmds.select)}" title="OK">OK</button>`}
           </div>` : ''}
 
+        ${(() => {
+          const customSrcs = this._prefs?.remoteSources?.[volKey] || [];
+          return `
+            <div class="rem-sl-card">
+              <div class="rem-sl-top">
+                <span>Sources</span>
+                <button type="button" class="theme-pill" style="padding:2px 8px;font-size:11px;" data-rem-add-src-tog="${this._esc(volKey)}">+ Add source</button>
+              </div>
+              ${customSrcs.length ? `
+                <div class="rich-chips">
+                  ${customSrcs.map((s, i) => `
+                    <span class="wiz-chip" style="cursor:pointer;" data-rem-src-run="${this._esc(volKey)}|${i}">
+                      ${this._esc(s.label || s.value)}
+                      <button type="button" data-rem-src-del="${this._esc(volKey)}|${i}">✕</button>
+                    </span>`).join('')}
+                </div>` : ''}
+              <div data-rem-src-form="1" style="display:none;margin-top:6px;" class="form-grid">
+                <div class="f-row">
+                  <input class="f-in" data-rem-src-lbl="1" placeholder="Label (e.g. Netflix)">
+                  <input class="f-in" data-rem-src-val="1" placeholder="Source / App / Cmd">
+                </div>
+                <button type="button" class="pill-action on" data-rem-src-save="${this._esc(volKey)}">Save</button>
+              </div>
+            </div>`;
+        })()}
         ${volHtml}
         ${customHtml}
         <div data-rem-add-wrap="${this._esc(volKey)}">
@@ -1889,6 +1940,38 @@ Object.assign(AppleHomeGridCard.prototype, {
       this._prefs.remoteSliders[k] = this._prefs.remoteSliders[k].filter(x => x !== eid);
       this._savePrefs();
       this._renderModal();
+    }));
+
+    shell.querySelector('[data-rem-add-src-tog]')?.addEventListener('click', () => {
+      const f = shell.querySelector('[data-rem-src-form]');
+      if (f) f.style.display = f.style.display === 'none' ? 'flex' : 'none';
+    });
+    shell.querySelector('[data-rem-src-save]')?.addEventListener('click', e => {
+      const k = e.currentTarget.dataset.remSrcSave;
+      const lbl = shell.querySelector('[data-rem-src-lbl]')?.value.trim();
+      const val = shell.querySelector('[data-rem-src-val]')?.value.trim();
+      if (!val) { this._toast('Please enter a value', true); return; }
+      if (!this._prefs.remoteSources) this._prefs.remoteSources = {};
+      if (!Array.isArray(this._prefs.remoteSources[k])) this._prefs.remoteSources[k] = [];
+      this._prefs.remoteSources[k].push({ label: lbl || val, value: val });
+      this._savePrefs();
+      this._renderModal();
+    });
+    shell.querySelectorAll('[data-rem-src-del]').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      const [k, idx] = b.dataset.remSrcDel.split('|');
+      if (!this._prefs.remoteSources?.[k]) return;
+      this._prefs.remoteSources[k].splice(Number(idx), 1);
+      this._savePrefs();
+      this._renderModal();
+    }));
+    shell.querySelectorAll('[data-rem-src-run]').forEach(chip => chip.addEventListener('click', () => {
+      const [k, idx] = chip.dataset.remSrcRun.split('|');
+      const src = this._prefs.remoteSources?.[k]?.[Number(idx)];
+      if (!src?.value) return;
+      this._haptic('light');
+      if (mediaEntity) this._call('media_player', 'select_source', { entity_id: mediaEntity, source: src.value });
+      else if (remoteEntity) this._call('remote', 'turn_on', { entity_id: remoteEntity, activity: src.value });
     }));
 
     shell.querySelectorAll('[data-rem-vol-btn]').forEach(b => b.addEventListener('click', () => {
@@ -2019,14 +2102,37 @@ Object.assign(AppleHomeGridCard.prototype, {
       body = `<div class="log-list" data-modal-log="${this._esc(tile.entity)}"><div class="sub-lbl">Loading history…</div></div>`;
     } else if (this._modalTab === 'notify' && tile.entity) {
       body = `<div data-modal-notify="${this._esc(tile.entity)}" style="width:100%;"></div>`;
+    } else if (tile.widget_type === 'trash') {
+      body = `<div class="trash-list" data-modal-trash="1" style="width:100%;"><div class="sub-lbl">Loading dates…</div></div>`;
+    } else if (tile.widget_type === 'energy_flow') {
+      const val = id => id ? Math.round(Number(this._hass.states[id]?.state || 0)) : 0;
+      const pv = val(tile.solar_entity);
+      const bat = tile.invert_battery ? -val(tile.battery_entity) : val(tile.battery_entity);
+      const grid = tile.invert_grid ? -val(tile.grid_entity) : val(tile.grid_entity);
+      const home = val(tile.home_entity);
+      const soc = tile.soc_entity ? (this._hass.states[tile.soc_entity]?.state ?? '–') : '–';
+      const eSeries = [tile.solar_entity, tile.home_entity, tile.grid_entity, tile.battery_entity].filter(Boolean).map(e => ({ entity: e }));
+      body = `
+        <div class="center-col" style="width:100%;">
+          <div class="energy-svg-wrap" style="height:140px;" data-modal-energy="1">${this._renderEnergyFlowSvg(tile)}</div>
+          <div class="stat-grid" style="grid-template-columns:repeat(2,1fr);">
+            <div class="stat-box"><span>Solar</span><b style="color:#ffd60a;">${this._fmtWatt(pv)}</b></div>
+            <div class="stat-box"><span>Home</span><b style="color:#64d2ff;">${this._fmtWatt(home)}</b></div>
+            <div class="stat-box"><span>Battery (${soc}%)</span><b style="color:#30d158;">${this._fmtWatt(bat, true)}</b></div>
+            <div class="stat-box"><span>${grid <= -10 ? 'Export' : 'Grid'}</span><b style="color:${grid >= 10 ? '#ff453a' : '#0a84ff'};">${this._fmtWatt(Math.abs(grid))}</b></div>
+          </div>
+          ${eSeries.length ? `<div class="hist-wrap" data-modal-energy-hist="1" style="width:100%;margin-top:8px;"></div>` : ''}
+        </div>`;
     } else if (Array.isArray(tile.entities)) {
-      const anyOn = tile.entities.some(e => this._hass.states[e]?.state === 'on');
+      const ctrlEnts = tile.entities.filter(e => this._isControllableDomain(e.split('.')[0]));
+      const anyOn = ctrlEnts.some(e => ['on', 'open', 'unlocked', 'playing', 'heat'].includes(this._hass.states[e]?.state));
       const gb = this._getGroupBrightnessInfo(tile.entities);
       body = `
+        ${ctrlEnts.length ? `
         <div class="btn-row" style="margin-bottom:14px;">
           <button class="pill-action ${anyOn ? 'on' : ''}" data-group-toggle="1">${anyOn ? 'Turn all off' : 'Turn all on'}</button>
-          <button class="pill-action" data-save-group-scene="1">✨ As scene</button>
-        </div>
+          ${gb.lights.length ? `<button class="pill-action" data-save-group-scene="1">✨ As scene</button>` : ''}
+        </div>` : ''}
         ${gb.lights.length ? `
           <div class="modal-row" style="margin-bottom:12px;">
             <div class="modal-row-top" style="justify-content:space-between;">
@@ -2064,15 +2170,21 @@ Object.assign(AppleHomeGridCard.prototype, {
         })()}
         <div class="modal-list">
           ${tile.entities.map(eid => {
-          const s = this._hass.states[eid], isOn = s?.state === 'on', isL = eid.startsWith('light.');
+          const dom = eid.split('.')[0];
+          const s = this._hass.states[eid], isCtrl = this._isControllableDomain(dom);
+          const isOn = ['on', 'open', 'unlocked', 'playing', 'heat'].includes(s?.state), isL = dom === 'light';
           const bri = isOn ? Math.round(((s?.attributes?.brightness ?? 255) / 255) * 100) : 0;
           const modes = s?.attributes?.supported_color_modes || [];
           const hasCt = modes.includes('color_temp'), hasRgb = modes.some(m => ['rgb', 'rgbw', 'rgbww', 'hs', 'xy'].includes(m));
+          const subTxt = isCtrl ? (isL ? (isOn ? bri + '%' : 'Off') : this._formatState(s)) : this._formatState(s);
+          const ico = s?.attributes?.icon || (isL ? 'mdi:lightbulb' : (isCtrl ? 'mdi:power' : 'mdi:gauge'));
           return `
               <div class="modal-row">
                 <div class="modal-row-top">
-                  <button class="modal-dot ${isOn ? 'on' : ''}" data-toggle-eid="${eid}"><ha-icon icon="${isL ? 'mdi:lightbulb' : 'mdi:power'}" style="--mdc-icon-size:18px;"></ha-icon></button>
-                  <div style="flex:1;min-width:0;"><div class="modal-row-name">${this._esc(s?.attributes?.friendly_name || eid)}</div><div class="modal-row-sub" data-sub-eid="${eid}">${isOn ? (isL ? bri + '%' : 'On') : 'Off'}</div></div>
+                  ${isCtrl
+                    ? `<button class="modal-dot ${isOn ? 'on' : ''}" data-toggle-eid="${eid}"><ha-icon icon="${this._esc(ico)}" style="--mdc-icon-size:18px;"></ha-icon></button>`
+                    : `<button class="modal-dot" data-info-eid="${eid}" title="HA details"><ha-icon icon="${this._esc(ico)}" style="--mdc-icon-size:18px;"></ha-icon></button>`}
+                  <div style="flex:1;min-width:0;"><div class="modal-row-name">${this._esc(s?.attributes?.friendly_name || eid)}</div><div class="modal-row-sub" data-sub-eid="${eid}">${this._esc(subTxt)}</div></div>
                   ${hasRgb ? `<button class="apple-color-btn" data-open-color="${eid}" data-has-rgb="1" data-has-ct="${hasCt ? 1 : 0}" title="Color"></button>` : ''}
                 </div>
                 ${isL ? `<input type="range" min="0" max="100" value="${bri}" class="apple-slider" data-bri-eid="${eid}">` : ''}
@@ -2151,15 +2263,16 @@ Object.assign(AppleHomeGridCard.prototype, {
       const mediaEntity = this._getRemoteMediaEntity(tile);
       body = this._renderNativeRemote(tile, tile.entity, mediaEntity);
     } else if (domain === 'media_player' && st) {
-      const a = st.attributes || {};
-      const sources = a.source_list || [];
-      const fresh = this._hasFreshMedia(st, tile);
+      const mst = this._resolveMediaState(tile.entity) || st;
+      const a = { ...(st.attributes || {}), ...(mst.attributes || {}) };
+      const sources = st.attributes?.source_list || a.source_list || [];
+      const fresh = this._hasFreshMedia(mst, tile);
       const pic = fresh ? (a.entity_picture_local || a.entity_picture || '') : '';
-      const title = fresh ? (a.media_title || a.app_name || st.state) : (st.state === 'on' ? (a.app_name || a.source || 'On') : st.state);
+      const title = fresh ? (a.media_title || a.app_name || mst.state) : (mst.state === 'on' ? (a.app_name || a.source || 'On') : mst.state);
       const artist = fresh ? [a.media_artist, a.media_album_name].filter(Boolean).join(' · ') : '';
-      const feat = Number(a.supported_features || 0);
+      const feat = Number(st.attributes?.supported_features || a.supported_features || 0);
       const canSeek = (feat & 2) !== 0, canShuffle = (feat & 32768) !== 0, canRepeat = (feat & 262144) !== 0;
-      const mt = this._getMediaTiming(st);
+      const mt = this._getMediaTiming(mst);
       const dur = mt.dur, pos = mt.pos, isPlaying = mt.playing;
       const fmtT = s => { const n = Math.max(0, Math.floor(Number(s) || 0)); return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };
       const repMode = a.repeat || 'off';
@@ -2249,10 +2362,15 @@ Object.assign(AppleHomeGridCard.prototype, {
       const bat = tile.battery_entity ? this._hass.states[tile.battery_entity]?.state : null;
       body = `<div class="center-col"><div class="big-val">${st.state}</div>${bat ? `<div class="sub-lbl">${this._t('Battery: {value}%', { value: bat })}</div>` : ''}<div class="btn-row" style="margin-top:12px;"><button class="pill-action on" data-mower="start_mowing">Mow</button><button class="pill-action" data-mower="pause">Pause</button><button class="pill-action" data-mower="dock">Dock</button></div></div>`;
     } else if (domain === 'person' && st) {
+      const curH = Number(this._userPrefs?.mapHours?.[tile.entity] ?? tile.hours_to_show ?? 0);
+      const hOpts = [[0, 'Live'], [2, '2h'], [6, '6h'], [12, '12h'], [24, '24h']];
       body = `
         <div class="center-col" style="width:100%;">
           <div class="ha-map-host modal-map" data-modal-map="${this._esc(tile.entity)}"></div>
-          <div class="sub-lbl" style="margin:6px 0;">${this._t('Location: {value}', { value: this._esc(st.state) })}</div>
+          <div class="seg-ctrl" style="width:100%;margin-top:4px;">
+            ${hOpts.map(([h, lbl]) => `<button type="button" class="seg-btn ${curH === h ? 'active' : ''}" data-map-hours="${h}">${lbl}</button>`).join('')}
+          </div>
+          <div class="sub-lbl" style="margin:4px 0;">${this._t('Location: {value}', { value: this._esc(st.state) })}</div>
           ${tile.tap_action?.navigation_path ? `<button class="pill-action on" data-go-nav="1">Open dashboard</button>` : ''}
         </div>`;
     } else if (domain === 'cover' && st) {
@@ -2293,7 +2411,21 @@ Object.assign(AppleHomeGridCard.prototype, {
     } else if (domain === 'weather' && st) {
       const tEnt = tile.temp_entity ? this._hass.states[tile.temp_entity] : null;
       const temp = tEnt ? Number(tEnt.state).toFixed(1) : st.attributes.temperature;
-      body = `<div class="center-col"><div class="big-val">${temp ?? '–'} °C</div><div class="sub-lbl">${st.state}</div><div class="stat-grid"><div class="stat-box"><span>Humidity</span><b>${st.attributes.humidity ?? '–'}%</b></div><div class="stat-box"><span>Wind</span><b>${st.attributes.wind_speed ?? '–'} km/h</b></div><div class="stat-box"><span>Pressure</span><b>${st.attributes.pressure ?? '–'} hPa</b></div></div></div>`;
+      body = `
+        <div class="center-col" style="width:100%;">
+          <div class="big-val">${temp ?? '–'} °C</div>
+          <div class="sub-lbl">${this._esc(st.state)}</div>
+          <div class="stat-grid">
+            <div class="stat-box"><span>Humidity</span><b>${st.attributes.humidity ?? '–'}%</b></div>
+            <div class="stat-box"><span>Wind</span><b>${st.attributes.wind_speed ?? '–'} km/h</b></div>
+            <div class="stat-box"><span>Pressure</span><b>${st.attributes.pressure ?? '–'} hPa</b></div>
+          </div>
+          <div class="seg-ctrl" style="width:100%;margin-top:8px;">
+            <button type="button" class="seg-btn active" data-wfc-type="daily">Daily</button>
+            <button type="button" class="seg-btn" data-wfc-type="hourly">Hourly</button>
+          </div>
+          <div class="weather-fc" data-weather-fc="${this._esc(tile.entity)}"><div class="sub-lbl">Loading forecast…</div></div>
+        </div>`;
     } else if (domain === 'fan' && st) {
       const isOn = st.state === 'on';
       const feat = Number(st.attributes.supported_features || 0);
@@ -2480,8 +2612,85 @@ Object.assign(AppleHomeGridCard.prototype, {
     const schedBox = modal.querySelector('[data-modal-sched]');
     if (schedBox) this._mountSchedulerTab(schedBox, schedBox.dataset.modalSched);
 
+    modal.querySelectorAll('[data-info-eid]').forEach(b => b.addEventListener('click', () => {
+      const e = b.dataset.infoEid;
+      this._closeModal();
+      this._fire('hass-more-info', { entityId: e });
+    }));
+
+    const trashBox = modal.querySelector('[data-modal-trash]');
+    if (trashBox) {
+      const cals = Array.isArray(tile.calendars) && tile.calendars.length ? tile.calendars : (tile.entity ? [tile.entity] : []);
+      this._fetchTrashCalendars(cals).then(evs => {
+        if (!trashBox.isConnected) return;
+        trashBox.innerHTML = evs.length ? evs.map(e => {
+          const dStr = e.date.toLocaleDateString(this._i18nLocale, { weekday: 'short', day: '2-digit', month: '2-digit' });
+          const rel = e.days === 0 ? 'Today' : (e.days === 1 ? 'Tomorrow' : this._t('in {days} days', { days: e.days }));
+          return `<div class="trash-row"><div><b>${this._esc(e.summary)}</b><div class="sub-lbl" style="font-size:11px;">${this._esc(dStr)}</div></div><b>${this._esc(rel)}</b></div>`;
+        }).join('') : '<div class="sub-lbl">No events in the next 14 days</div>';
+      });
+    }
+
+    const eHist = modal.querySelector('[data-modal-energy-hist]');
+    if (eHist) {
+      const eSeries = [tile.solar_entity, tile.home_entity, tile.grid_entity, tile.battery_entity].filter(Boolean).map(e => ({ entity: e }));
+      if (eSeries.length) this._renderHistoryGraph(eHist, eSeries, tile.hours_to_show || 12);
+    }
+
+    const wFcBox = modal.querySelector('[data-weather-fc]');
+    if (wFcBox) {
+      const loadFc = async (fcType = 'daily') => {
+        wFcBox.innerHTML = '<div class="sub-lbl">Loading forecast…</div>';
+        let list = [];
+        try {
+          const res = await this._hass.callWS({
+            type: 'call_service',
+            domain: 'weather',
+            service: 'get_forecasts',
+            service_data: { type: fcType },
+            target: { entity_id: wFcBox.dataset.weatherFc },
+            return_response: true
+          });
+          list = res?.response?.[wFcBox.dataset.weatherFc]?.forecast || [];
+        } catch {
+          list = this._hass.states[wFcBox.dataset.weatherFc]?.attributes?.forecast || [];
+        }
+        if (!wFcBox.isConnected) return;
+        const icoMap = { sunny: 'mdi:weather-sunny', 'clear-night': 'mdi:weather-night', partlycloudy: 'mdi:weather-partly-cloudy', cloudy: 'mdi:weather-cloudy', rainy: 'mdi:weather-rainy', pouring: 'mdi:weather-pouring', snowy: 'mdi:weather-snowy', lightning: 'mdi:weather-lightning', 'lightning-rainy': 'mdi:weather-lightning-rainy', windy: 'mdi:weather-windy', fog: 'mdi:weather-fog' };
+        wFcBox.innerHTML = list.length ? list.slice(0, 8).map(f => {
+          const dt = f.datetime ? new Date(f.datetime) : null;
+          const lbl = dt ? (fcType === 'hourly'
+            ? dt.toLocaleTimeString(this._i18nLocale, { hour: '2-digit', minute: '2-digit' })
+            : dt.toLocaleDateString(this._i18nLocale, { weekday: 'short', day: '2-digit', month: '2-digit' })) : '–';
+          const ico = icoMap[f.condition] || 'mdi:weather-cloudy';
+          const hi = f.temperature != null ? `${Math.round(Number(f.temperature))}°` : '–';
+          const lo = f.templow != null ? ` / ${Math.round(Number(f.templow))}°` : '';
+          const rain = f.precipitation_probability != null ? `💧 ${f.precipitation_probability}%` : (f.precipitation ? `💧 ${f.precipitation} mm` : '');
+          return `<div class="weather-fc-row"><span>${this._esc(lbl)}</span><ha-icon icon="${ico}" style="--mdc-icon-size:18px;"></ha-icon><span class="sub-lbl">${this._esc(rain)}</span><b>${hi}${lo}</b></div>`;
+        }).join('') : '<div class="sub-lbl">No forecast available</div>';
+      };
+      loadFc('daily');
+      modal.querySelectorAll('[data-wfc-type]').forEach(b => b.addEventListener('click', () => {
+        modal.querySelectorAll('[data-wfc-type]').forEach(x => x.classList.toggle('active', x === b));
+        loadFc(b.dataset.wfcType);
+      }));
+    }
+
     const mapBox = modal.querySelector('[data-modal-map]');
-    if (mapBox) this._mountHaMap(mapBox, mapBox.dataset.modalMap, true);
+    if (mapBox) {
+      const eid = mapBox.dataset.modalMap;
+      const curH = Number(this._userPrefs?.mapHours?.[eid] ?? tile.hours_to_show ?? 0);
+      this._mountHaMap(mapBox, eid, true, curH);
+      modal.querySelectorAll('[data-map-hours]').forEach(b => b.addEventListener('click', () => {
+        const h = Number(b.dataset.mapHours);
+        if (!this._userPrefs.mapHours) this._userPrefs.mapHours = {};
+        this._userPrefs.mapHours[eid] = h;
+        this._saveUserSettings();
+        modal.querySelectorAll('[data-map-hours]').forEach(x => x.classList.toggle('active', x === b));
+        this._mountHaMap(mapBox, eid, true, h);
+        this._updateStates();
+      }));
+    }
 
     this._bindNativeRemote(modal, tile);
 
@@ -2976,9 +3185,20 @@ Object.assign(AppleHomeGridCard.prototype, {
       }
       modal.querySelectorAll('[data-hvac-mode]').forEach(b => b.classList.toggle('on', b.dataset.hvacMode === st.state));
     }
+    if (tile.widget_type === 'energy_flow') {
+      const mEn = modal.querySelector('[data-modal-energy]');
+      if (mEn) this._patchEnergyFlowSvg(mEn, tile);
+    }
+    if (tile.entity?.startsWith('vacuum.')) {
+      const camId = this._getVacuumMapCamera(tile);
+      const pic = camId ? this._hass.states[camId]?.attributes?.entity_picture : null;
+      const zImg = modal.querySelector('[data-zoom-wrap] img');
+      if (pic && zImg) this._swapImgSmooth(zImg, pic);
+    }
     if (tile.entity?.startsWith('media_player.') && st) {
-      const a = st.attributes || {};
-      const fresh = this._hasFreshMedia(st, tile);
+      const mst = this._resolveMediaState(tile.entity) || st;
+      const a = { ...(st.attributes || {}), ...(mst.attributes || {}) };
+      const fresh = this._hasFreshMedia(mst, tile);
       const pic = fresh ? (a.entity_picture_local || a.entity_picture || '') : '';
       const artWrap = modal.querySelector('[data-mp-art-wrap]'), artImg = modal.querySelector('[data-mp-art]');
       if (artWrap && artImg) {
@@ -2986,14 +3206,14 @@ Object.assign(AppleHomeGridCard.prototype, {
         if (pic && artImg.getAttribute('src') !== pic) artImg.src = pic;
       }
       const tEl = modal.querySelector('[data-mp-title]');
-      if (tEl) tEl.textContent = fresh ? (a.media_title || a.app_name || st.state) : (st.state === 'on' ? (a.app_name || a.source || 'On') : st.state);
+      if (tEl) tEl.textContent = fresh ? (a.media_title || a.app_name || mst.state) : (mst.state === 'on' ? (a.app_name || a.source || 'On') : mst.state);
       const aEl = modal.querySelector('[data-mp-artist]');
       if (aEl) {
         const artist = fresh ? [a.media_artist, a.media_album_name].filter(Boolean).join(' · ') : '';
         aEl.textContent = artist;
         aEl.style.display = artist ? '' : 'none';
       }
-      const isPlaying = st.state === 'playing' || st.state === 'buffering';
+      const isPlaying = mst.state === 'playing' || mst.state === 'buffering';
       const pp = modal.querySelector('[data-mp-pp]');
       if (pp) {
         pp.title = isPlaying ? 'Pause' : 'Abspielen';
@@ -3531,7 +3751,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     bg.querySelector('#sc-save-name')?.focus();
   },
 
-  async _saveGroupAsScene(entityIds, name, overrideBriPct = null) {
+  async _saveGroupAsScene(entityIds, name, overrideBriPct = null, existingId = null) {
     if (!this._hass || !entityIds?.length) return false;
     const entities = {};
     for (const eid of entityIds) {
@@ -3554,7 +3774,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       entities[eid] = entry;
     }
 
-    const id = `ahgc_scene_${Date.now()}`;
+    const id = existingId || `ahgc_scene_${Date.now()}`;
     try {
       await this._hass.callApi('POST', `config/scene/config/${id}`, { id, name, entities });
       this._haptic('success');
@@ -3679,7 +3899,7 @@ Object.assign(AppleHomeGridCard.prototype, {
   },
 
   _tickMediaModal(modal, entityId) {
-    const st = this._hass?.states[entityId];
+    const st = this._resolveMediaState(entityId);
     if (!modal || !st) return;
     const mt = this._getMediaTiming(st);
     const pp = modal.querySelector('[data-mp-pp]');
@@ -3715,7 +3935,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     this.shadowRoot.querySelectorAll('.tile').forEach(el => {
       const t = tileMap[el.dataset.itemId];
       if (!t?.entity?.startsWith('media_player.')) return;
-      const st = this._hass.states[t.entity];
+      const st = this._resolveMediaState(t.entity);
       if (!st) return;
       const mt = this._getMediaTiming(st);
       if (!mt.playing) return;

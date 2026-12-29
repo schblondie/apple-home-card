@@ -28,11 +28,11 @@ class AppleHomeGridCard extends HTMLElement {
       if (next !== this._profile) {
         this._profile = next;
         if (this._config) { this._loadPrefs(); this._render(); }
-        if (this._prefs?.kiosk) setTimeout(() => this._applyKioskMode(true), 150);
+        this._scheduleKioskApply();
       }
     });
     this._ro.observe(this);
-    if (this._prefs?.kiosk) setTimeout(() => this._applyKioskMode(true), 150);
+    this._scheduleKioskApply();
     this._camTimer = setInterval(() => {
       if (this._activeCat === 'cameras') {
         this._camTick = Date.now();
@@ -76,7 +76,7 @@ class AppleHomeGridCard extends HTMLElement {
     this._profile = w >= 900 ? 'desktop' : (w >= 580 ? 'tablet' : 'mobile');
     this._loadPrefs();
     this._render();
-    if (this._prefs.kiosk) setTimeout(() => this._applyKioskMode(true), 150);
+    this._scheduleKioskApply();
   }
 
   set hass(hass) {
@@ -110,7 +110,7 @@ class AppleHomeGridCard extends HTMLElement {
   _storageKey() { return `ahgc_v7_${this._config.storage_id || 'home'}_${this._userId}_${this._profile}`; }
   _sharedKey() { return `ahgc_v7_${this._config.storage_id || 'home'}_${this._userId}_shared`; }
   _userKey() { return `ahgc_v7_user_${this._userId}`; }
-  _sharedPrefKeys() { return ['customTiles', 'sceneColors', 'colorPresets', 'theme', 'hidden', 'hiddenByTab', 'hiddenTabs', 'hiddenScenes', 'tabs', 'remoteVolMode', 'remotePadMode', 'remoteSliders']; }
+  _sharedPrefKeys() { return ['customTiles', 'sceneColors', 'colorPresets', 'theme', 'hidden', 'hiddenByTab', 'removedByTab', 'hiddenTabs', 'hiddenScenes', 'tabs', 'remoteVolMode', 'remotePadMode', 'remoteSliders', 'remoteSources', 'kiosk']; }
 
   _isTileHidden(id, tabId = null) {
     if (tabId) return Boolean(this._prefs.hiddenByTab?.[tabId]?.includes(id));
@@ -201,6 +201,7 @@ class AppleHomeGridCard extends HTMLElement {
         for (const tb of this._prefs.tabs) this._prefs.hiddenByTab[tb.id] = [...this._prefs.hidden];
       }
     }
+    if (!this._prefs.removedByTab || typeof this._prefs.removedByTab !== 'object') this._prefs.removedByTab = {};
     if (!this._prefs.customTiles) this._prefs.customTiles = {};
     if (!this._prefs.tabBg) this._prefs.tabBg = {};
     if (!this._prefs.sceneColors) this._prefs.sceneColors = {};
@@ -218,8 +219,9 @@ class AppleHomeGridCard extends HTMLElement {
     }
     if (!Array.isArray(this._prefs.tabItems.all)) this._prefs.tabItems.all = [];
     const placedAnywhere = new Set(Object.values(this._prefs.tabItems).flat());
+    const removedAll = new Set(this._prefs.removedByTab?.all || []);
     for (const t of allTiles) {
-      if (t.exclude_all || placedAnywhere.has(t.id)) continue;
+      if (t.exclude_all || (t.only_tab && t.only_tab !== 'all') || removedAll.has(t.id) || placedAnywhere.has(t.id)) continue;
       this._prefs.tabItems.all.push(t.id);
     }
     try {
@@ -634,7 +636,16 @@ Object.assign(AppleHomeGridCard.prototype, {
         .tile-info { min-width: 0; flex: 1; }
         .tile-name { font-size: 14px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .tile-sub { font-size: 12px; color: var(--tile-sub); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tile-sub.is-marquee { text-overflow: clip; mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+        .tile-sub .marquee-track { display: inline-block; padding-right: 28px; animation: ahgc-marquee var(--mq-dur, 10s) linear infinite; }
+        @keyframes ahgc-marquee { 0%, 12% { transform: translateX(0); } 88%, 100% { transform: translateX(var(--mq-dist, -50%)); } }
         .tile.is-active .tile-sub { color: var(--tile-active-sub); }
+
+        .weather-fc { width: 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+        .weather-fc-row { display: grid; grid-template-columns: 74px 28px 1fr auto; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 12px; background: rgba(128,128,128,0.14); font-size: 12.5px; }
+        .dyn-preview-bar { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 8px 10px; border-radius: 14px; background: rgba(0,0,0,0.28); border: 1px solid var(--tile-border); min-height: 36px; flex-wrap: wrap; }
+        .dyn-prev-dot { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.45); transition: background 0.35s ease, opacity 0.35s ease, box-shadow 0.35s ease; }
+        .cap-tag { font-size: 9px; font-weight: 700; opacity: 0.72; padding: 1px 5px; border-radius: 6px; background: rgba(255,255,255,0.14); text-transform: uppercase; }
 
         .inline-ctrl { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
         .mini-slider { width: 92px; accent-color: #ff9f0a; cursor: pointer; }
@@ -1569,8 +1580,16 @@ Object.assign(AppleHomeGridCard.prototype, {
     `;
   },
 
+  _scheduleKioskApply(delay = 150) {
+    clearTimeout(this._kioskTimer);
+    this._kioskTimer = setTimeout(() => {
+      if (this.isConnected) this._applyKioskMode(Boolean(this._prefs?.kiosk));
+    }, delay);
+  },
+
   _applyKioskMode(enable, retries = 25) {
     clearTimeout(this._kioskTimer);
+    const want = Boolean(enable);
     const ha = document.querySelector('home-assistant');
     const main = ha?.shadowRoot?.querySelector('home-assistant-main');
     const lovelace = main?.shadowRoot?.querySelector('ha-panel-lovelace');
@@ -1579,7 +1598,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     const setStyle = (root, id, css) => {
       if (!root) return false;
       let el = root.getElementById(id);
-      if (!enable) { el?.remove(); return true; }
+      if (!want) { el?.remove(); return true; }
       if (!el) { el = document.createElement('style'); el.id = id; root.appendChild(el); }
       el.textContent = css;
       return true;
@@ -1600,7 +1619,12 @@ Object.assign(AppleHomeGridCard.prototype, {
       ha-sidebar { display: none !important; }
     `);
 
-    if (enable && (!okHdr || !okSb) && retries > 0) {
+    if (!want) {
+      window.dispatchEvent(new Event('resize'));
+      return;
+    }
+
+    if ((!okHdr || !okSb) && retries > 0) {
       this._kioskTimer = setTimeout(() => {
         if (this.isConnected && this._prefs?.kiosk) this._applyKioskMode(true, retries - 1);
       }, 200);
