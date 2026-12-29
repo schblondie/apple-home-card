@@ -562,6 +562,8 @@
                      "Vacuum schedule saved":  "Reinigungsplan gespeichert",
                      "Only when everyone is away":  "Nur wenn niemand zuhause ist",
                      "Cancel if home":  "Abbrechen wenn zuhause",
-                     "Wait until away":  "Warten bis abwesend"
+                     "Wait until away":  "Warten bis abwesend",
+                     "Is not (!=)":  "Ist nicht (!=)",
+                     "Above (>)":  "Über (>)"
                  }
 }

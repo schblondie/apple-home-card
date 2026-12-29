@@ -794,6 +794,68 @@ Object.assign(AppleHomeGridCard.prototype, {
     this.shadowRoot.appendChild(modal);
   },
 
+  _getNotifyValueSuggestions(entityId, attr = '') {
+    const out = new Set();
+    const add = v => {
+      if (v === null || v === undefined) return;
+      if (Array.isArray(v)) { v.forEach(add); return; }
+      if (typeof v === 'object') return;
+      const s = String(v).trim();
+      if (s && !['unknown', 'unavailable'].includes(s)) out.add(s);
+    };
+    const st = entityId ? this._hass?.states?.[entityId] : null;
+    const a = st?.attributes || {};
+    const dom = entityId ? entityId.split('.')[0] : '';
+
+    if (attr) {
+      add(a[attr]);
+      if (typeof a[attr] === 'boolean') { out.add('true'); out.add('false'); }
+      const listMap = {
+        hvac_mode: a.hvac_modes,
+        hvac_action: ['heating', 'cooling', 'idle', 'off', 'drying', 'fan', 'preheating'],
+        preset_mode: a.preset_modes,
+        fan_mode: a.fan_modes,
+        swing_mode: a.swing_modes,
+        source: a.source_list,
+        sound_mode: a.sound_mode_list,
+        effect: a.effect_list,
+        color_mode: a.supported_color_modes,
+        activity: a.activity_list,
+        repeat: ['off', 'all', 'one']
+      };
+      add(listMap[attr]);
+      if (Array.isArray(a[`${attr}s`])) add(a[`${attr}s`]);
+      if (Array.isArray(a[`${attr}_list`])) add(a[`${attr}_list`]);
+    } else if (st) {
+      add(st.state);
+      add(a.options);
+      add(a.hvac_modes);
+      const domDefaults = {
+        light: ['on', 'off'],
+        switch: ['on', 'off'],
+        input_boolean: ['on', 'off'],
+        binary_sensor: ['on', 'off'],
+        fan: ['on', 'off'],
+        automation: ['on', 'off'],
+        cover: ['open', 'closed', 'opening', 'closing'],
+        lock: ['locked', 'unlocked', 'open', 'jammed'],
+        media_player: ['playing', 'paused', 'idle', 'standby', 'on', 'off'],
+        vacuum: ['cleaning', 'docked', 'returning', 'paused', 'idle', 'error'],
+        alarm_control_panel: ['disarmed', 'armed_home', 'armed_away', 'armed_night', 'triggered']
+      };
+      if (dom === 'person' || dom === 'device_tracker') {
+        add(['home', 'not_home']);
+        Object.values(this._hass?.states || {}).forEach(zs => {
+          if (zs.entity_id.startsWith('zone.') && zs.attributes?.friendly_name) add(zs.attributes.friendly_name);
+        });
+      } else {
+        add(domDefaults[dom]);
+      }
+    }
+    if (!out.size) ['on', 'off', 'open', 'closed', 'unlocked', 'locked', 'home', 'not_home'].forEach(v => out.add(v));
+    return [...out];
+  },
+
   async _openNotifyModal(prefillEntity = '', existingEntityId = null) {
     this.shadowRoot.querySelector('.modal-backdrop')?.remove();
     const st = existingEntityId ? this._hass?.states[existingEntityId] : null;
@@ -812,8 +874,9 @@ Object.assign(AppleHomeGridCard.prototype, {
     const initPresence = presCond?.state === 'home' ? 'home' : (presCond?.state === 'not_home' ? 'not_home' : 'any');
     const isUrgent = Boolean(act.data?.data?.push?.['interruption-level'] === 'critical' || act.data?.data?.priority === 'high');
 
-    const initOp = trig.below !== undefined ? 'below' : (trig.above !== undefined ? 'above' : 'eq');
-    const initVal = trig.below ?? trig.above ?? trig.to ?? (dom === 'climate' ? '20' : (dom === 'cover' ? 'open' : (dom === 'lock' ? 'unlocked' : 'on')));
+    const initOp = trig.below !== undefined ? 'below' : (trig.above !== undefined ? 'above' : (trig.not_to !== undefined ? 'neq' : 'eq'));
+    const rawNotTo = Array.isArray(trig.not_to) ? trig.not_to[0] : trig.not_to;
+    const initVal = trig.below ?? trig.above ?? rawNotTo ?? trig.to ?? (dom === 'climate' ? '20' : (dom === 'cover' ? 'open' : (dom === 'lock' ? 'unlocked' : 'on')));
     const initAttr = trig.attribute || (dom === 'climate' && !existingId ? 'current_temperature' : '');
 
     const allEntities = this._hass ? Object.keys(this._hass.states).sort() : [];
@@ -845,18 +908,19 @@ Object.assign(AppleHomeGridCard.prototype, {
             <label class="f-lbl" style="flex:1;">Condition
               <select class="f-in" id="nt-op">
                 <option value="eq" ${initOp === 'eq' ? 'selected' : ''}>Equals (=)</option>
+                <option value="neq" ${initOp === 'neq' ? 'selected' : ''}>Is not (!=)</option>
                 <option value="below" ${initOp === 'below' ? 'selected' : ''}>Below (&lt;)</option>
                 <option value="above" ${initOp === 'above' ? 'selected' : ''}>Above (&gt;)</option>
               </select>
             </label>
             <label class="f-lbl" style="flex:1;">Value
               <input class="f-in" id="nt-val" list="nt-states-dl" value="${this._esc(initVal)}" placeholder="e.g. 20 or open">
-              <datalist id="nt-states-dl"><option value="on"><option value="off"><option value="open"><option value="closed"><option value="unlocked"><option value="locked"><option value="home"><option value="not_home"></datalist>
+              <datalist id="nt-states-dl">${this._getNotifyValueSuggestions(entityId, initAttr).map(v => `<option value="${this._esc(v)}">`).join('')}</datalist>
             </label>
             <label class="f-lbl" style="width:92px;">Duration (s)<input type="number" min="0" class="f-in" id="nt-for" value="${this._esc(trig.for?.seconds ?? 0)}"></label>
           </div>
           <label class="f-lbl">Title<input class="f-in" id="nt-title" value="${this._esc(act.data?.title || friendlyEnt)}"></label>
-          <label class="f-lbl">Message<input class="f-in" id="nt-msg" value="${this._esc(act.data?.message || `${friendlyEnt}: ${initAttr || 'Status'} ${initOp === 'below' ? '<' : (initOp === 'above' ? '>' : '=')} ${initVal}`)}"></label>
+          <label class="f-lbl">Message<input class="f-in" id="nt-msg" value="${this._esc(act.data?.message || `${friendlyEnt}: ${initAttr || 'Status'} ${initOp === 'below' ? '<' : (initOp === 'above' ? '>' : (initOp === 'neq' ? '!=' : '='))} ${initVal}`)}"></label>
           <label class="ios-row">
             <span style="color:#ff6961;font-weight:600;">🚨 Urgent (bypass silent/Focus)</span>
             <input type="checkbox" class="ios-chk danger" id="nt-urgent" ${isUrgent ? 'checked' : ''}>
@@ -877,11 +941,20 @@ Object.assign(AppleHomeGridCard.prototype, {
         </div>
       </div>`;
 
+    const syncNtValSuggestions = () => {
+      const entVal = modal.querySelector('#nt-ent')?.value.trim() || '';
+      const attrVal = modal.querySelector('#nt-attr')?.value.trim() || '';
+      const vdl = modal.querySelector('#nt-states-dl');
+      if (vdl) vdl.innerHTML = this._getNotifyValueSuggestions(entVal, attrVal).map(v => `<option value="${this._esc(v)}">`).join('');
+    };
     modal.querySelector('#nt-ent')?.addEventListener('change', e => {
       const a = this._hass?.states[e.target.value]?.attributes;
       const dl = modal.querySelector('#nt-attr-dl');
       if (dl) dl.innerHTML = a ? Object.keys(a).sort().map(k => `<option value="${k}">`).join('') : '';
+      syncNtValSuggestions();
     });
+    modal.querySelector('#nt-attr')?.addEventListener('input', syncNtValSuggestions);
+    modal.querySelector('#nt-attr')?.addEventListener('change', syncNtValSuggestions);
     modal.querySelectorAll('#nt-pres .seg-btn').forEach(b => b.addEventListener('click', () => {
       const box = modal.querySelector('#nt-pres');
       box.dataset.val = b.dataset.p;
@@ -926,6 +999,8 @@ Object.assign(AppleHomeGridCard.prototype, {
         const num = Number(val);
         if (Number.isNaN(num)) { this._toast('Value must be a number', true); return; }
         triggerObj = { platform: 'numeric_state', entity_id: ent, [op]: num };
+      } else if (op === 'neq') {
+        triggerObj = { platform: 'state', entity_id: ent, not_to: val };
       } else {
         triggerObj = { platform: 'state', entity_id: ent, to: val };
       }
@@ -937,7 +1012,7 @@ Object.assign(AppleHomeGridCard.prototype, {
         conditions.push({ condition: 'state', entity_id: userPerson, state: pres });
       }
 
-      const opSym = op === 'below' ? '<' : (op === 'above' ? '>' : '=');
+      const opSym = op === 'below' ? '<' : (op === 'above' ? '>' : (op === 'neq' ? '!=' : '='));
       const prefix = urgent ? '🚨' : '🔔';
       const payload = {
         id,
@@ -3086,7 +3161,7 @@ Object.assign(AppleHomeGridCard.prototype, {
     };
 
     const defaultMsg = () => {
-      const sym = state.op === 'below' ? '<' : (state.op === 'above' ? '>' : '=');
+      const sym = state.op === 'below' ? '<' : (state.op === 'above' ? '>' : (state.op === 'neq' ? '!=' : '='));
       return `${friendly}: ${state.attr || 'Status'} ${sym} ${state.val}`;
     };
 
@@ -3112,14 +3187,15 @@ Object.assign(AppleHomeGridCard.prototype, {
             <div class="f-lbl">Condition
               <div class="seg-ctrl" id="nw-op">
                 <button type="button" class="seg-btn ${state.op === 'eq' ? 'active' : ''}" data-op="eq">Equals (=)</button>
+                <button type="button" class="seg-btn ${state.op === 'neq' ? 'active' : ''}" data-op="neq">Is not (!=)</button>
                 <button type="button" class="seg-btn ${state.op === 'below' ? 'active' : ''}" data-op="below">Below (&lt;)</button>
-                <button type="button" class="seg-btn ${state.op === 'above' ? 'active' : ''}" data-op="above">Über (&gt;)</button>
+                <button type="button" class="seg-btn ${state.op === 'above' ? 'active' : ''}" data-op="above">Above (&gt;)</button>
               </div>
             </div>
             <div class="f-row">
               <label class="f-lbl" style="flex:1;">Value
                 <input class="f-in" id="nw-val" list="nw-val-dl" value="${this._esc(state.val)}" placeholder="e.g. on, open, 20">
-                <datalist id="nw-val-dl"><option value="on"><option value="off"><option value="open"><option value="closed"><option value="unlocked"><option value="locked"><option value="home"><option value="not_home"></datalist>
+                <datalist id="nw-val-dl">${this._getNotifyValueSuggestions(entityId, state.attr).map(v => `<option value="${this._esc(v)}">`).join('')}</datalist>
               </label>
               <label class="f-lbl" style="width:105px;">Duration (sec)
                 <input type="number" min="0" class="f-in" id="nw-for" value="${this._esc(state.forSec)}">
@@ -3147,14 +3223,24 @@ Object.assign(AppleHomeGridCard.prototype, {
             ];
             attrList.style.display = items.length ? 'flex' : 'none';
             attrList.innerHTML = items.join('');
+            const syncNwVals = () => {
+              const vdl = container.querySelector('#nw-val-dl');
+              if (vdl) vdl.innerHTML = this._getNotifyValueSuggestions(entityId, state.attr).map(v => `<option value="${this._esc(v)}">`).join('');
+            };
             attrList.querySelectorAll('[data-pick-nw-attr]').forEach(b => b.addEventListener('click', () => {
               state.attr = b.dataset.pickNwAttr;
               attrInp.value = state.attr;
               attrList.style.display = 'none';
+              syncNwVals();
             }));
           };
           attrInp.addEventListener('focus', () => renderAttrList(attrInp.value));
-          attrInp.addEventListener('input', () => { state.attr = attrInp.value.trim(); renderAttrList(attrInp.value); });
+          attrInp.addEventListener('input', () => {
+            state.attr = attrInp.value.trim();
+            renderAttrList(attrInp.value);
+            const vdl = container.querySelector('#nw-val-dl');
+            if (vdl) vdl.innerHTML = this._getNotifyValueSuggestions(entityId, state.attr).map(v => `<option value="${this._esc(v)}">`).join('');
+          });
         }
 
         container.querySelectorAll('#nw-op .seg-btn').forEach(b => b.addEventListener('click', () => {
@@ -3247,6 +3333,8 @@ Object.assign(AppleHomeGridCard.prototype, {
           const num = Number(state.val);
           if (Number.isNaN(num)) { this._toast('Value must be a number', true); return; }
           triggerObj = { platform: 'numeric_state', entity_id: entityId, [state.op]: num };
+        } else if (state.op === 'neq') {
+          triggerObj = { platform: 'state', entity_id: entityId, not_to: state.val };
         } else {
           triggerObj = { platform: 'state', entity_id: entityId, to: state.val };
         }
@@ -3258,7 +3346,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           conditions.push({ condition: 'state', entity_id: userPerson, state: state.pres });
         }
 
-        const opSym = state.op === 'below' ? '<' : (state.op === 'above' ? '>' : '=');
+        const opSym = state.op === 'below' ? '<' : (state.op === 'above' ? '>' : (state.op === 'neq' ? '!=' : '='));
         const prefix = state.urgent ? '🚨' : '🔔';
         await this._saveAutomationConfig(id, {
           id,
