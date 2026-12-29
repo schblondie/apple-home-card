@@ -3136,15 +3136,83 @@ Object.assign(AppleHomeGridCard.prototype, {
         const roomLabel = selRooms.length ? selRooms.map(r => r.name).join(', ') : this._t('Whole home');
         const daysLabel = days.length === 7 ? this._t('Always') : days.map(d => this._t(dayLabels[d])).join(', ');
         const id = `${idPrefix}${Date.now()}`;
+        const runnerId = `ahgc_vac_runner_${slug}`;
 
-        let actionObj;
+        try {
+          await this._hass.callApi('POST', `config/script/config/${runnerId}`, {
+            alias: `🧹 Queue Runner (${vacName})`,
+            description: `AHGC_VAC_RUNNER:${entityId}`,
+            mode: 'queued',
+            max: 10,
+            icon: 'mdi:robot-vacuum',
+            sequence: [
+              {
+                wait_template: `{{ states('${entityId}') in ['docked', 'idle'] }}`,
+                timeout: { hours: 4 },
+                continue_on_timeout: false
+              },
+              {
+                if: [{ condition: 'template', value_template: `{{ (only_away | default(false)) and (states('zone.home') | int(0) > 0) }}` }],
+                then: [{
+                  choose: [{
+                    conditions: [{ condition: 'template', value_template: `{{ (away_mode | default('cancel')) == 'wait' }}` }],
+                    sequence: [{
+                      wait_template: `{{ states('zone.home') | int(0) == 0 and states('${entityId}') in ['docked', 'idle'] }}`,
+                      timeout: { hours: 8 },
+                      continue_on_timeout: false
+                    }]
+                  }],
+                  default: [{ stop: 'Home occupied' }]
+                }]
+              },
+              {
+                choose: [
+                  {
+                    conditions: [{ condition: 'template', value_template: `{{ job_mode == 'clean_area' }}` }],
+                    sequence: [{
+                      action: 'vacuum.clean_area',
+                      target: { entity_id: entityId },
+                      data: { cleaning_area_id: '{{ areas }}' }
+                    }]
+                  },
+                  {
+                    conditions: [{ condition: 'template', value_template: `{{ job_mode == 'dreame_segment' }}` }],
+                    sequence: [{
+                      action: 'dreame_vacuum.vacuum_clean_segment',
+                      target: { entity_id: entityId },
+                      data: { segments: '{{ segments }}' }
+                    }]
+                  }
+                ],
+                default: [{ action: 'vacuum.start', target: { entity_id: entityId } }]
+              },
+              {
+                wait_template: `{{ states('${entityId}') not in ['docked', 'idle'] }}`,
+                timeout: { seconds: 30 },
+                continue_on_timeout: true
+              },
+              {
+                wait_template: `{{ states('${entityId}') in ['docked', 'idle', 'error', 'unavailable'] }}`,
+                timeout: { hours: 4 },
+                continue_on_timeout: true
+              }
+            ]
+          });
+        } catch (e) {
+          this._toast(this._t('Error ({value})', { value: e?.status_code || this._t('Admin permissions required') }), true);
+          return;
+        }
+
+        const runnerVars = { only_away: Boolean(draft.onlyAway), away_mode: draft.awayMode };
         if (selRooms.length && supportsCleanArea) {
-          actionObj = { action: 'vacuum.clean_area', target: { entity_id: entityId }, data: { cleaning_area_id: selRooms.map(r => r.id) } };
+          runnerVars.job_mode = 'clean_area';
+          runnerVars.areas = selRooms.map(r => r.id);
         } else if (selRooms.length) {
           const segs = selRooms.map(r => Number(r.id)).filter(n => !Number.isNaN(n));
-          actionObj = { action: 'dreame_vacuum.vacuum_clean_segment', target: { entity_id: entityId }, data: { segments: segs.length === 1 ? segs[0] : segs } };
+          runnerVars.job_mode = 'dreame_segment';
+          runnerVars.segments = segs.length === 1 ? segs[0] : segs;
         } else {
-          actionObj = { action: 'vacuum.start', target: { entity_id: entityId } };
+          runnerVars.job_mode = 'start';
         }
 
         const conditions = days.length < 7 ? [{ condition: 'time', weekday: days.map(d => dayKeys[d]) }] : [];
@@ -3166,7 +3234,11 @@ Object.assign(AppleHomeGridCard.prototype, {
             conditions.push({ condition: 'state', entity_id: 'zone.home', state: '0' });
           }
         }
-        actions.push(actionObj);
+        actions.push({
+          action: 'script.turn_on',
+          target: { entity_id: `script.${runnerId}` },
+          data: { variables: runnerVars }
+        });
 
         const ok = await this._saveAutomationConfig(id, {
           id,
