@@ -1364,8 +1364,8 @@ Object.assign(AppleHomeGridCard.prototype, {
           if (!this._vacAreaMapCache) this._vacAreaMapCache = {};
           this._vacAreaMapCache[entityId] = { loading: false, mapping };
         } catch { }
+        if (!container.isConnected) return;
       }
-      if (!container.isConnected) return;
       const areas = this._hass.areas || {};
       const areaIds = mapping && typeof mapping === 'object'
         ? Object.entries(mapping).filter(([, v]) => !Array.isArray(v) || v.length).map(([k]) => k)
@@ -1391,7 +1391,6 @@ Object.assign(AppleHomeGridCard.prototype, {
       .sort((a, b) => (a.attributes?.friendly_name || a.entity_id).localeCompare(b.attributes?.friendly_name || b.entity_id));
 
     const render = () => {
-      if (!container.isConnected) return;
       const list = getSchedules();
       container.innerHTML = `
         <div class="bsched-wrap">
@@ -1523,7 +1522,7 @@ Object.assign(AppleHomeGridCard.prototype, {
           adding = false;
           draft = { time: '09:00', days: [0, 1, 2, 3, 4], rooms: [], onlyAway: false, awayMode: 'cancel' };
           this._toast('Vacuum schedule saved');
-          setTimeout(render, 800);
+          setTimeout(() => { if (container.isConnected) render(); }, 800);
         }
       });
 
@@ -1537,7 +1536,7 @@ Object.assign(AppleHomeGridCard.prototype, {
       }));
       container.querySelectorAll('[data-vs-del]').forEach(b => b.addEventListener('click', async () => {
         await this._deleteAutomationConfig(b.dataset.vsDel);
-        setTimeout(render, 800);
+        setTimeout(() => { if (container.isConnected) render(); }, 800);
       }));
     };
 
